@@ -4370,3 +4370,109 @@ A decision can mix bases; then each part states its own.
 - Alternatives: only reword the issue when the cap is hit (the hung test
   stays unknown); raise `MAX_TIMEOUT` (a lab limit, DEC-037).
 - Code: `agents/qa_agent.py` (`max_tests`, `_reject`, `write_tests`)
+
+### DEC-207 LangSmith is the tracing backend
+- Date: 2026-11-24 · Area: Observability (Lab 4.1) · Status: accepted
+- Basis: Preferred (C4.1 allows LangSmith or Phoenix/Arize)
+- Context: C4.1 needs one root trace with every agent invocation as a child
+  span. The team graph is LangGraph, which sends its runs to LangSmith by
+  itself when the `LANGSMITH_*` variables are set.
+- Decision: use LangSmith, configured only through environment variables
+  (`LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`,
+  `LANGSMITH_ENDPOINT`), with placeholders in `.env.example`. No
+  `@traceable` on the nodes: LangGraph already traces each node as a child
+  of the graph run, and a second wrapper would duplicate every span.
+- Why: almost no code, and the graph's own tree is the single root the
+  rubric asks for. Phoenix needs one more server in Docker.
+- Limits: prompts and generated code leave the machine for an external
+  service; the user accepted this. The free plan has volume limits.
+- Alternatives: Phoenix/Arize (extra service, more setup); `@traceable`
+  wrappers as in the lab (duplicate spans).
+- Code: pending (Lab 4.1, T3)
+
+### DEC-208 One span per node invocation; `reflect` counts as the Coder
+- Date: 2026-11-24 · Area: Observability (Lab 4.1) · Status: accepted
+- Basis: Required (C4.1: every PM, Coder and QA invocation is a child span)
+- Context: the lab traces only `pm_node` and `coder_node`, with the QA
+  inside the Coder. Our graph has `pm`, `coder`, `reflect` and `qa` as
+  separate nodes, and the Coder and the QA run once per pass of each task.
+- Decision: each execution of a node is one span with `agent_name`
+  (`pm`, `coder` or `qa`), `node`, `token_count`, `tool_calls` and
+  `duration_ms`. `reflect` has `agent_name="coder"` and `node="reflect"`,
+  since it is the Coder evaluating its own work. A task with three loops
+  gives three Coder spans, three `reflect` spans and three QA spans.
+- Why: it is what "every invocation" means, and the node name keeps the
+  reflection separable from the ReACT pass in the dashboard.
+- Alternatives: one span per agent per run (hides the loop, which is where
+  the time and tokens go).
+- Code: pending (Lab 4.1, T3)
+
+### DEC-209 Run telemetry lives in a recorder, not in `ProjectState`
+- Date: 2026-11-24 · Area: Observability and cost (Lab 4.1) · Status: accepted
+- Basis: Preferred
+- Context: the lab keeps a `token_log` in the state. Our state is a typed
+  Pydantic model read by the routers; nobody decides with token counts.
+  The cost report and the local logs must exist without LangSmith (the
+  evaluator may run without a key), so the data cannot live only there.
+- Decision: one recorder per run, created by `run()` and carried in the
+  run context next to the memory window and settings (DEC-104). It keeps
+  one record per LLM call (agent, node, model, prompt and completion
+  tokens, cost) and per node invocation (duration, tool calls). The spans'
+  metadata, the run log and the cost report are all read from it. The
+  state does not change.
+- Why: the data is operational, not business state; the contracts V2 and
+  V9 stay as they are, and the three outputs cannot disagree.
+- Alternatives: `token_log` in `ProjectState` as in the lab (touches the
+  state contract for data nobody routes on); read the numbers back from
+  LangSmith (fails without a key, and the report would not reconcile).
+- Code: pending (Lab 4.1, T1)
+
+### DEC-210 Every node invocation writes one JSON line to a per-run log
+- Date: 2026-11-24 · Area: Observability (Lab 4.1) · Status: accepted
+- Basis: Required (C4.1: structured logs that let an assessor follow the run)
+- Context: the dashboard needs a key and a network; the assessor must be
+  able to follow the same run from files.
+- Decision: one JSON line per node invocation with `run_id`, `agent_name`,
+  `node`, `duration_ms`, `token_count`, `tool_calls` and `status`
+  (`ok` or `error`), written to stdout's logger and to
+  `docs/run_logs/<run_id>.jsonl`.
+- Why: grep-able, same fields as the span, one file per run.
+- Alternatives: only the dashboard (needs access); free-text log lines
+  (cannot be checked by a test).
+- Code: pending (Lab 4.1, T4)
+
+### DEC-211 Telemetry never breaks a run
+- Date: 2026-11-24 · Area: Observability and cost (Lab 4.1) · Status: accepted
+- Basis: Preferred
+- Context: a missing `LANGSMITH_API_KEY`, no network, an unwritable
+  `docs/` folder or an unpriced model must not turn a good run into a
+  failed one.
+- Decision: without tracing configured, or if the backend fails, the run
+  goes on with one WARNING; the recorder, the run log and the cost report
+  still work. A failure writing the log or the report is logged at WARNING
+  and does not change the run's outcome or exit code.
+- Why: tracing is a way to watch the run, not part of its result.
+- Alternatives: fail the run when tracing is on but broken (hides good
+  results behind an observability problem).
+- Code: pending (Lab 4.1, T3, T4)
+
+### DEC-212 Cost is computed from configured rates; the provider's cost is a cross-check
+- Date: 2026-11-24 · Area: Cost (Lab 4.1) · Status: accepted
+- Basis: Required (C4.4: tokens and estimated USD after every LLM call;
+  the evidence asks for "cost calculation and configured rates")
+- Context: OpenRouter returns `usage.cost` for each call, but the rubric
+  asks to show the calculation and the rates, and tests with fake models
+  have no provider cost.
+- Decision: `cost_usd = prompt_tokens × input rate + completion_tokens ×
+  output rate`, with rates in USD per million tokens per model in a
+  configured file. When the response carries the provider's own cost it is
+  stored as `provider_cost_usd` and the report shows both and their
+  difference; otherwise it is null. A call to a model with no rate records
+  its tokens, `cost_usd = 0`, `priced = false` and a WARNING, and the
+  report lists the unpriced calls. The report is written at the end of
+  every run, whatever its outcome. Keeping the rates fresh is IMP-025.
+- Why: deterministic and testable, as the rubric reads it; the provider
+  figure detects stale rates.
+- Alternatives: only `usage.cost` (no rates to show, nothing to test with
+  fakes); fetch prices from the web on each run (network dependency).
+- Code: pending (Lab 4.1, T1, T2)

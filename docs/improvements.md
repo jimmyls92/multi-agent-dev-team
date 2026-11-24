@@ -369,3 +369,21 @@ each idea has a stable ID (`IMP-NNN`, never reused).
 - Notes: add it to E10 or E11's definition ("no debug output in library
   code"), kind `style` (Low) or `unclear_error`; measure with the live
   test before keeping it.
+
+### IMP-025 Refresh the model price table when it is stale
+- Status: idea
+- Area: Cost tracking (Lab 4.1)
+- Why: the USD cost of each LLM call is computed from a configured price
+  table (USD per million prompt and completion tokens, per model). Prices
+  change; a table that nobody updates makes the cost reports drift from the
+  real bill without any sign of it.
+- Rubric: C4.4 (cost from configured rates stays the base; this only keeps
+  the rates fresh). No criterion breaks: the refresh is optional and the
+  run never depends on it.
+- Notes: store the date each price was last checked next to it. When a
+  model's price is older than a configurable age (default 30 days), a small
+  tool reads the current price from OpenRouter's public model list
+  (`/api/v1/models`, field `pricing`) instead of searching the web: it is
+  the same source that bills the calls. It proposes the new values and
+  never edits the table on its own while a run is in progress. Compare with
+  the `usage.cost` OpenRouter returns for each call to detect drift.
