@@ -1,0 +1,356 @@
+# Spec: Lab 4.1 — Tracing, token tracking and cost report
+
+- **Status:** draft
+- **Sources:** lab handout `docs/labs/lab_4_1_tracing.md`, project guide
+  (Module 4, `docs/course_reference.txt` Part A4, instructions 22, 24 and 28),
+  rubric C4.1 and C4.4; regressions of C2.3, C3.3, C3.5, C3.6
+- **Decisions:** DEC-207..DEC-212 (the why lives there; do not repeat it
+  here); also DEC-104, DEC-166, DEC-180 (run context, limits)
+
+## Goal
+
+Every run of the team graph produces one root trace in LangSmith with each
+PM, Coder (ReACT pass and `reflect`) and QA invocation as a child span,
+carrying `agent_name`, `token_count`, `tool_calls` and `duration_ms`. Every
+LLM call is recorded as it happens, with its tokens and USD cost per agent,
+and each run writes `docs/cost_reports/<run_id>.json` and a per-run
+structured log whose totals match the spans.
+
+This spec covers C4.1 and C4.4 together: the span's `token_count` and the
+cost report come from the same recorder (DEC-209). There is no later lab
+for the rest of Module 4; C4.2, C4.3, C4.5, C4.6, C4.7, C4.8 and C4.9 get
+their own specs.
+
+## Lab vs project
+
+| Lab says | Project requires | What we do |
+|---|---|---|
+| Only `pm_node` and `coder_node` are traced; the QA runs inside the Coder | C4.1: every PM, Coder and QA invocation is a child span | One span per execution of `pm`, `coder`, `reflect`, `qa`; `reflect` is `agent_name="coder"` (DEC-208) |
+| `@traceable` wrappers around the original nodes | C4.1: one root, no unrelated traces | No wrappers: LangGraph already traces each node under the graph run; the metadata is attached to those spans (DEC-207) |
+| `LANGCHAIN_TRACING_V2`, `LANGCHAIN_PROJECT` | LangSmith's current variables | `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT`, placeholders in `.env.example` |
+| Metadata `agent_name`, `token_count`, `tool_calls` | C4.1 also requires `duration_ms` | Adds `duration_ms`, and `node` |
+| `token_count` taken "from the node's return value"; nothing counts tokens | C4.4: prompt and completion tokens and USD cost recorded after every LLM call | A usage recorder fed after each call (DEC-209, DEC-212) |
+| `TracedPipelineState` with `run_id` and `token_log` | C2.2: typed shared state | State unchanged; the recorder lives in the run context (DEC-209) |
+| `run_id` set in the state, propagated "into the child span" | C4.1: one root trace | `run_id` is the root run's id, passed in the graph config; it appears in the log, the report and the trace |
+| No cost report | C4.4: JSON in `docs/cost_reports/` after every run, totals consistent | `docs/cost_reports/<run_id>.json` written at the end of every run (DEC-212) |
+| No structured logs | C4.1: structured logs let an assessor follow the run | JSON line per node invocation in `docs/run_logs/<run_id>.jsonl` (DEC-210) |
+| Mocked tests of the helpers and of calls to the originals; live tests with `--run-llm` | Tests must check behavior | Tests read the real run tree and the real recorder through an in-memory tracer and fake models; one live check |
+| `TRACE_FINDINGS` dict in `tracing.py` | — | Findings go in `docs/evidence/lab_4_1_trace_findings.md` (slowest span, highest-token span) |
+| Helpers `configure_tracing`, `make_span_metadata`, `new_run_id` | — | Kept under the same names in `orchestration/tracing.py` where they fit |
+
+## Acceptance criteria
+
+`Origin`: `C<x>.<y>` (rubric), `lab` or `ours`.
+`Verify`: `unit` (fake model), `integration`, `llm` (real key, `--run-llm`)
+or `manual`.
+
+"Fake models" = `tests/fakes.py::ScriptedChatModel` for the PM, the Coder
+and the QA, replaying fixed replies that include `usage_metadata`.
+"In-memory tracer" = a callback tracer in the test that records every run
+(id, parent id, name, metadata, start and end) instead of sending it to
+LangSmith. "Two-task run" = the PM returns two tasks; both are approved at
+the first review. "Looping run" = one task, the QA sends it back once, then
+approves.
+
+### Usage and cost (DEC-209, DEC-212)
+
+Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
+
+#### AC-4.1-1 — Every LLM call is recorded when it happens
+
+- **Origin:** C4.4
+- **Verify:** unit — `test_ac_4_1_1_record_after_each_call`
+- **Given** a fake model that, on each call, reads how many records the
+  recorder holds before replying
+- **When** a run makes several LLM calls
+- **Then** that count grows by exactly one per call, so each record exists
+  before the next call starts (not summed at the end of the run), and each
+  holds `agent_name`, `node`, `model`, `prompt_tokens`, `completion_tokens`
+  and `cost_usd`
+
+#### AC-4.1-2 — No LLM call escapes the recorder
+
+- **Origin:** C4.4
+- **Verify:** integration — `test_ac_4_1_2_all_calls_recorded`
+- **Given** a two-task run and a looping run with fake models that count
+  their own invocations (PM, Coder ReACT, `reflect`'s evaluation and
+  improvement, QA draft and explanation, and any corrective retry of a
+  structured output)
+- **When** the run ends
+- **Then** the recorder holds exactly as many records as the fake models
+  were invoked, and the agents present are `pm`, `coder` and `qa`
+
+#### AC-4.1-3 — Cost is tokens times the configured rate
+
+- **Origin:** C4.4
+- **Verify:** unit — `test_ac_4_1_3_cost_from_rates`
+- **Given** a rate table with `model-a` at 2.0 USD per million prompt tokens
+  and 8.0 per million completion tokens
+- **When** a call to `model-a` reports 1000 prompt and 500 completion tokens
+- **Then** its record has `cost_usd == 0.006` and `priced == true`
+
+#### AC-4.1-4 — A model without a rate is flagged, not guessed
+
+- **Origin:** ours (DEC-212)
+- **Verify:** unit — `test_ac_4_1_4_unpriced_model`
+- **Given** a call to a model that is not in the rate table
+- **When** the call is recorded
+- **Then** the record keeps its tokens with `cost_usd == 0` and
+  `priced == false`, a WARNING names the model, and the run does not fail
+
+#### AC-4.1-5 — An invalid rate table stops the run before any LLM call
+
+- **Origin:** ours (DEC-212, as DEC-180 for the loop settings)
+- **Verify:** unit — `test_ac_4_1_5_invalid_rates`
+- **Given** a rate table with a negative rate, a missing field or a file
+  that is not valid JSON
+- **When** `run()` starts
+- **Then** the final state has `error` naming the file and the model or
+  field, and no model was invoked
+
+#### AC-4.1-6 — The provider's cost is kept as a cross-check
+
+- **Origin:** ours (DEC-212)
+- **Verify:** unit — `test_ac_4_1_6_provider_cost`
+- **Given** one fake response that carries the provider's cost and one that
+  does not
+- **When** both calls are recorded
+- **Then** the first record has `provider_cost_usd` set and the second has
+  it null; neither changes `cost_usd`
+
+#### AC-4.1-7 — Each run writes its cost report
+
+- **Origin:** C4.4
+- **Verify:** integration — `test_ac_4_1_7_cost_report_written`
+- **Given** a two-task run, with `docs/cost_reports/` pointed at a temp folder
+- **When** the run ends, with no call by the test
+- **Then** `<run_id>.json` exists and is valid JSON with, per agent
+  (`pm`, `coder`, `qa`), `calls`, `prompt_tokens`, `completion_tokens`,
+  `total_tokens` and `cost_usd`, plus the run's `total`, the rates used,
+  the run's `outcome` and the list of unpriced calls
+
+#### AC-4.1-8 — The report is written whatever the outcome
+
+- **Origin:** C4.4
+- **Verify:** integration — `test_ac_4_1_8_report_on_every_outcome`
+- **Given** runs that end `unresolved` (review limit), with an `error` (the
+  PM fails) and out of time
+- **When** each ends
+- **Then** each has its report, with the `outcome` it ended with and the
+  calls made up to that point
+
+#### AC-4.1-9 — The totals reconcile with the recorded calls
+
+- **Origin:** C4.4
+- **Verify:** integration — `test_ac_4_1_9_totals_reconcile`
+- **Given** a looping run and its report
+- **When** the report is compared with the recorder's records
+- **Then** each agent's tokens and cost equal the sum of its records, the
+  agents' sums equal `total`, and `total_tokens == prompt_tokens +
+  completion_tokens` everywhere
+
+### Tracing (DEC-207, DEC-208)
+
+Tests in `tests/test_tracing.py` with the in-memory tracer.
+
+#### AC-4.1-10 — One root trace per run
+
+- **Origin:** C4.1
+- **Verify:** integration — `test_ac_4_1_10_single_root`
+- **Given** a looping run
+- **When** the tracer's runs are collected
+- **Then** exactly one run has no parent, and every other run descends from
+  it through parent ids
+
+#### AC-4.1-11 — Every invocation of PM, Coder and QA is a child span
+
+- **Origin:** C4.1
+- **Verify:** integration — `test_ac_4_1_11_span_per_invocation`
+- **Given** a two-task run and a looping run
+- **When** the run ends
+- **Then** the spans carrying an `agent_name` are, per node, exactly the
+  executions that the progress log shows (two-task run: 1 `pm`, 2 `coder`,
+  2 `reflect`, 2 `qa`; looping run: 1 `pm`, 2 `coder`, 2 `reflect`, 2
+  `qa`), each a child of the root
+
+#### AC-4.1-12 — Each agent span has the four required fields
+
+- **Origin:** C4.1
+- **Verify:** integration — `test_ac_4_1_12_span_metadata_fields`
+- **Given** the spans of a looping run
+- **When** the metadata of each agent span is read
+- **Then** it has `agent_name` in `pm`, `coder`, `qa`, `node`,
+  `token_count` (integer ≥ 0), `tool_calls` (integer ≥ 0) and `duration_ms`
+  (number > 0); `reflect` spans have `agent_name == "coder"` and
+  `node == "reflect"`
+
+#### AC-4.1-13 — The metadata values are the real ones
+
+- **Origin:** C4.1, C4.4
+- **Verify:** integration — `test_ac_4_1_13_span_values_match_calls`
+- **Given** fake models with known token counts per call, and a Coder that
+  makes a known number of tool calls
+- **When** the run ends
+- **Then** each span's `token_count` equals the prompt plus completion
+  tokens of the records made inside it, and `tool_calls` equals the tool
+  calls its node made (the Coder's ReACT tools; the QA's MCP reads and
+  test runs; 0 for the PM and for `reflect`)
+
+#### AC-4.1-14 — Spans and cost report agree
+
+- **Origin:** C4.1, C4.4
+- **Verify:** integration — `test_ac_4_1_14_spans_match_report`
+- **Given** a looping run
+- **When** the `token_count` of all agent spans is summed
+- **Then** it equals the report's `total.total_tokens`
+
+#### AC-4.1-15 — The QA stays inside the trace
+
+- **Origin:** C4.1
+- **Verify:** integration — `test_ac_4_1_15_qa_not_orphaned`
+- **Given** a run that uses the real `run_qa` path (its thread and event
+  loop, DEC-170) with a fake model
+- **When** the tracer's runs are collected
+- **Then** the QA's LLM calls and tool runs are descendants of the `qa`
+  span; no second root appears
+
+#### AC-4.1-16 — The root trace has the run's id
+
+- **Origin:** C4.1, lab
+- **Verify:** integration — `test_ac_4_1_16_run_id_is_root_id`
+- **Given** a run
+- **When** it ends
+- **Then** the root run's id equals the `run_id` in the report and in every
+  line of the run log, and it is a valid UUID4 different on each run
+
+### Run log (DEC-210)
+
+Tests in `tests/test_run_log.py`.
+
+#### AC-4.1-17 — One structured line per invocation
+
+- **Origin:** C4.1
+- **Verify:** integration — `test_ac_4_1_17_run_log_lines`
+- **Given** a looping run, with `docs/run_logs/` pointed at a temp folder
+- **When** the run ends
+- **Then** `<run_id>.jsonl` has one valid JSON line per agent span, in order,
+  each with `run_id`, `agent_name`, `node`, `duration_ms`, `token_count`,
+  `tool_calls` and `status`, and the values equal the span's
+
+#### AC-4.1-18 — A failing node is logged as an error and the trace stays whole
+
+- **Origin:** C4.1, ours
+- **Verify:** integration — `test_ac_4_1_18_failed_node_logged`
+- **Given** a run where the Coder's pass raises (the node guard turns it
+  into `error`, DEC-148)
+- **When** the run ends
+- **Then** that invocation has a span and a log line with `status == "error"`,
+  the later nodes have none, and there is still one root
+
+### Tolerance and configuration (DEC-211)
+
+#### AC-4.1-19 — A run without tracing configured goes on
+
+- **Origin:** ours (DEC-211)
+- **Verify:** integration — `test_ac_4_1_19_no_tracing_key`
+- **Given** `LANGSMITH_TRACING` unset (or tracing on with no API key)
+- **When** a run executes
+- **Then** its final state equals that of the same run with tracing, one
+  WARNING says tracing is off, and the cost report and the run log are
+  still written
+
+#### AC-4.1-20 — A failure writing the report or the log does not change the run
+
+- **Origin:** ours (DEC-211)
+- **Verify:** unit — `test_ac_4_1_20_unwritable_outputs`
+- **Given** `docs/cost_reports/` and `docs/run_logs/` that cannot be written
+- **When** a run ends
+- **Then** the final state, the outcome and the exit code are the ones the
+  run would have had, and a WARNING names each file that failed
+
+#### AC-4.1-21 — Instrumentation does not change the result
+
+- **Origin:** ours (regressions of C2.3, C3.3)
+- **Verify:** integration — `test_ac_4_1_21_same_result_with_and_without`
+- **Given** the two-task, looping and review-limit runs with fake models
+- **When** each runs with the recorder and tracing, and without
+- **Then** the final states are equal, the step and time limits are
+  unchanged and the existing suite stays green
+
+#### AC-4.1-22 — `.env.example` documents the variables with placeholders
+
+- **Origin:** C4.1, C4.6
+- **Verify:** unit — `test_ac_4_1_22_env_example`
+- **Given** `.env.example`
+- **When** it is parsed
+- **Then** it has `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`,
+  `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT`, the path of the rate file and
+  the output folders; the key's value is a placeholder, not a real key
+
+### The real dashboard
+
+#### AC-4.1-23 — A real run shows one trace in LangSmith
+
+- **Origin:** C4.1, lab
+- **Verify:** llm — `test_ac_4_1_23_live_single_trace` (`--run-llm`,
+  reads the trace back through the LangSmith client), and manual: the BST
+  demo task, with the trace link, a screenshot and the exported trace in
+  `docs/evidence/`
+- **Given** a real key and the demo task "binary search tree with insert,
+  search and in-order traversal"
+- **When** the run ends
+- **Then** LangSmith holds one root trace for the `run_id`, every agent span
+  has the four fields, the sum of their `token_count` equals the cost
+  report's total tokens, and `docs/evidence/lab_4_1_trace_findings.md`
+  names the slowest span and the highest-token span
+
+## Open technical points
+
+Decided in each task's map, not here:
+
+- How every LLM call reaches the recorder (a callback in the graph config,
+  or a wrapper around `get_chat_model`) and how the nodes' spans get their
+  metadata. Whatever is chosen must cover the PM's `structured_call`, the
+  Coder's ReACT and `reflect` calls, and the QA's calls (AC-4.1-2).
+- Whether `langchain-openai` exposes OpenRouter's `usage.cost` (AC-4.1-6).
+  If it does not, AC-4.1-6 and the report's provider fields are dropped or
+  read from the raw response.
+- Where the rate file lives and its format.
+- That the context of the trace survives the QA's thread and event loop
+  (AC-4.1-15); it is the likeliest cause of a second root.
+
+## Tasks
+
+Each task covers at least one AC, is reviewable in ~15 minutes and ends in
+one commit. Task status: todo | map | in progress | review | done
+
+### T1 — Usage recorder and rate table · todo
+
+- **Covers:** AC-4.1-1, AC-4.1-2, AC-4.1-3, AC-4.1-4, AC-4.1-5, AC-4.1-6
+- **Map:** to be written when the task starts.
+
+### T2 — Cost report at the end of every run · todo
+
+- **Covers:** AC-4.1-7, AC-4.1-8, AC-4.1-9
+- **Map:** to be written when the task starts.
+
+### T3 — One root trace and span metadata · todo
+
+- **Covers:** AC-4.1-10, AC-4.1-11, AC-4.1-12, AC-4.1-13, AC-4.1-14,
+  AC-4.1-15, AC-4.1-16
+- **Map:** to be written when the task starts.
+
+### T4 — Structured run log and telemetry tolerance · todo
+
+- **Covers:** AC-4.1-17, AC-4.1-18, AC-4.1-19, AC-4.1-20, AC-4.1-21
+- **Map:** to be written when the task starts.
+
+### T5 — Configuration, live run and evidence · todo
+
+- **Covers:** AC-4.1-22, AC-4.1-23
+- **Map:** to be written when the task starts.
+
+## Independent review
+
+- **Date:**
+- **Findings and triage:** fix (→ task R1) | discard (reason) | backlog (IMP-NNN)
