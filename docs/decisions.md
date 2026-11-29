@@ -4469,8 +4469,10 @@ A decision can mix bases; then each part states its own.
   stored as `provider_cost_usd` and the report shows both and their
   difference; otherwise it is null. A call to a model with no rate records
   its tokens, `cost_usd = 0`, `priced = false` and a WARNING, and the
-  report lists the unpriced calls. The report is written at the end of
-  every run, whatever its outcome. Keeping the rates fresh is IMP-025.
+  report lists the unpriced calls. The report also lists every call (one
+  entry each, in order), so its totals can be reconciled from the file
+  alone. The report is written at the end of every run, whatever its
+  outcome. Keeping the rates fresh is IMP-025.
 - Why: deterministic and testable, as the rubric reads it; the provider
   figure detects stale rates.
 - Alternatives: only `usage.cost` (no rates to show, nothing to test with

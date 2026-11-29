@@ -127,7 +127,10 @@ Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
 - **Then** `<run_id>.json` exists and is valid JSON with, per agent
   (`pm`, `coder`, `qa`), `calls`, `prompt_tokens`, `completion_tokens`,
   `total_tokens` and `cost_usd`, plus the run's `total`, the rates used,
-  the run's `outcome` and the list of unpriced calls
+  the run's `outcome`, the list of unpriced calls and `records`: one
+  entry per LLM call, in order, with `agent_name`, `node`, `model`,
+  `prompt_tokens`, `completion_tokens`, `cost_usd`, `provider_cost_usd`
+  and `priced`
 
 #### AC-4.1-8 — The report is written whatever the outcome
 
@@ -143,11 +146,14 @@ Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
 
 - **Origin:** C4.4
 - **Verify:** integration — `test_ac_4_1_9_totals_reconcile`
-- **Given** a looping run and its report
-- **When** the report is compared with the recorder's records
-- **Then** each agent's tokens and cost equal the sum of its records, the
-  agents' sums equal `total`, and `total_tokens == prompt_tokens +
-  completion_tokens` everywhere
+- **Given** a looping run and its report, with fake models that count
+  their own invocations
+- **When** the report's totals are checked against its own `records` list,
+  and that list against the recorder's records
+- **Then** the report has one `records` entry per model invocation, each
+  agent's tokens and cost equal the sum of its entries, the agents' sums
+  equal `total`, and `total_tokens == prompt_tokens + completion_tokens`
+  everywhere, so an assessor can reconcile the report from the file alone
 
 ### Tracing (DEC-207, DEC-208)
 
