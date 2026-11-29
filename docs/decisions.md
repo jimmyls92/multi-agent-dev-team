@@ -4457,7 +4457,7 @@ A decision can mix bases; then each part states its own.
 - Code: pending (Lab 4.1, T3, T4)
 
 ### DEC-212 Cost is computed from configured rates; the provider's cost is a cross-check
-- Date: 2026-11-24 · Area: Cost (Lab 4.1) · Status: accepted (refined by DEC-213)
+- Date: 2026-11-24 · Area: Cost (Lab 4.1) · Status: accepted (refined by DEC-213, DEC-216)
 - Basis: Required (C4.4: tokens and estimated USD after every LLM call;
   the evidence asks for "cost calculation and configured rates")
 - Context: OpenRouter returns `usage.cost` for each call, but the rubric
@@ -4468,8 +4468,9 @@ A decision can mix bases; then each part states its own.
   configured file. When the response carries the provider's own cost it is
   stored as `provider_cost_usd` and the report shows both and their
   difference; otherwise it is null. A call to a model with no rate records
-  its tokens, `cost_usd = 0`, `priced = false` and a WARNING, and the
-  report lists the unpriced calls. The report also lists every call (one
+  its tokens, `cost_usd = 0`, `priced = false` and a WARNING that names
+  the model and the rate file ("no rate for model Y: check that the rates
+  in <file> are up to date"), and the report lists the unpriced calls. The report also lists every call (one
   entry each, in order), so its totals can be reconciled from the file
   alone. The report is written at the end of every run, whatever its
   outcome. Keeping the rates fresh is IMP-025.
@@ -4535,3 +4536,72 @@ A decision can mix bases; then each part states its own.
   code); plain dicts (fields can diverge and tests only check that the file
   is JSON).
 - Code: pending (Lab 4.1, T1, T2, T4)
+
+### DEC-215 A LangChain callback feeds the recorder
+- Date: 2026-11-29 · Area: Observability and cost (Lab 4.1) · Status: accepted
+- Basis: Preferred; refines DEC-209
+- Context: the recorder must see every LLM call of the PM, the Coder,
+  `reflect` and the QA. If one is missed, the report, the spans and the log
+  all fall short together, and none matches what really ran (the tokens
+  LangSmith counts on its own, the provider's bill). The calls come from
+  `structured_call`, the Coder's `create_agent` and
+  `with_structured_output`, and the QA, some of them inside a thread and an
+  event loop.
+- Decision: `run()` hands the graph one callback handler in the run
+  config. LangChain calls it when any chat model ends a call, with the
+  response's usage, and the handler writes a `UsageRecord`. The agent comes
+  from the node name LangGraph adds to the metadata of each call
+  (`reflect` counts as `coder`, DEC-208); the task and the review number
+  are set by the node guard before the node runs.
+- Why: no agent changes, one place for every call, and it also works with
+  the fake models of the tests, because the callbacks fire for any chat
+  model.
+- Limits: to confirm in T1 and T3 that the handler is reached from the
+  QA's thread and event loop (AC-4.1-15) and that the node name arrives in
+  the calls made inside `create_agent`. A path that is not reached falls
+  back to wrapping its model (option B).
+- Alternatives: wrapping the model in `get_chat_model` (every agent must
+  receive the wrapped model, and the fake models of the tests would skip
+  it).
+- Code: pending (Lab 4.1, T1, T3)
+
+### DEC-216 The cost formula prices cached tokens at their own rate
+- Date: 2026-11-29 · Area: Cost (Lab 4.1) · Status: accepted
+- Basis: Preferred; refines DEC-212
+- Context: OpenRouter counts tokens with each model's own tokenizer, but
+  the cost of a call is not tokens times one rate: cached prompt tokens
+  cost less, and the provider's own `cost` can differ from a plain
+  product. The report would drift without saying why.
+- Decision: the rate table has, per model, the rate of prompt tokens, of
+  completion tokens and, optionally, of cached prompt tokens (USD per
+  million). `cost_usd = (prompt − cached) × prompt rate + cached × cached
+  rate + completion × completion rate`. Without a cached rate, cached
+  tokens are priced as prompt tokens. If a response reports more cached
+  tokens than prompt tokens, they are capped at the prompt tokens with a
+  WARNING. Each record keeps `cached_tokens` and `provider_cost_usd`; the
+  report adds both per agent and in total, so a gap between our cost and
+  the provider's is visible and explained by the cached share. Reasoning
+  tokens are already inside the completion tokens and use their rate.
+  Cache writes (a separate, higher rate in some providers) are not
+  modelled: our models are OpenAI's through OpenRouter, which do not
+  charge for them.
+- Why: one more rate per model and one subtraction, enough to track the
+  main source of difference with the provider's cost.
+- Source of the rates: OpenRouter's public model list publishes, per
+  model, the prompt, completion and cached prompt prices
+  (`input_cache_read`). The first table is filled by hand from it, with the
+  date each model was checked; refreshing it is IMP-025.
+- Changing provider: reading the tokens (`input_token_details`) does not
+  depend on OpenRouter, and the formula is the same. The rate table is
+  keyed by model id, so a new provider needs its rows; a call to a model
+  with no row is reported as unpriced with the WARNING of DEC-212, never
+  priced wrong. `provider_cost_usd` is OpenRouter's, so with another
+  provider it stays null and only the cross-check is lost. Cache writes
+  (a higher rate in some providers, such as Anthropic) are not modelled
+  and would be added to the table and the record.
+- Limits: whether the cached tokens reach us through `langchain-openai`
+  is confirmed in T1 (spec, open technical points).
+- Alternatives: only `usage.cost` (nothing to test with fake models, no
+  rates to show, DEC-212); ignoring the cache (the cost is overestimated
+  and the gap with the provider cannot be explained).
+- Code: pending (Lab 4.1, T1, T2)

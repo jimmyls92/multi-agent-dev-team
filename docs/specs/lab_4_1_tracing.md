@@ -4,7 +4,7 @@
 - **Sources:** lab handout `docs/labs/lab_4_1_tracing.md`, project guide
   (Module 4, `docs/course_reference.txt` Part A4, instructions 22, 24 and 28),
   rubric C4.1 and C4.4; regressions of C2.3, C3.3, C3.5, C3.6
-- **Decisions:** DEC-207..DEC-214 (the why lives there; do not repeat it
+- **Decisions:** DEC-207..DEC-216 (the why lives there; do not repeat it
   here); also DEC-104, DEC-166, DEC-180 (run context, limits)
 
 ## Goal
@@ -70,7 +70,7 @@ Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
 - **Then** that count grows by exactly one per call, so each record exists
   before the next call starts (not summed at the end of the run), and each
   holds `agent_name`, `node`, `task_id` (null for the PM), `model`,
-  `prompt_tokens`, `completion_tokens` and `cost_usd`
+  `prompt_tokens`, `cached_tokens`, `completion_tokens` and `cost_usd`
 
 #### AC-4.1-2 — No LLM call escapes the recorder
 
@@ -84,14 +84,21 @@ Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
 - **Then** the recorder holds exactly as many records as the fake models
   were invoked, and the agents present are `pm`, `coder` and `qa`
 
-#### AC-4.1-3 — Cost is tokens times the configured rate
+#### AC-4.1-3 — Cost is tokens times the configured rates, cached tokens at their own rate
 
-- **Origin:** C4.4
+- **Origin:** C4.4, ours (DEC-216)
 - **Verify:** unit — `test_ac_4_1_3_cost_from_rates`
-- **Given** a rate table with `model-a` at 2.0 USD per million prompt tokens
-  and 8.0 per million completion tokens
-- **When** a call to `model-a` reports 1000 prompt and 500 completion tokens
-- **Then** its record has `cost_usd == 0.006` and `priced == true`
+- **Given** a rate table with `model-a` at 2.0 USD per million prompt
+  tokens, 0.5 per million cached prompt tokens and 8.0 per million
+  completion tokens, and `model-b` with no cached rate (2.0 and 8.0)
+- **When** `model-a` reports 1000 prompt tokens, 500 completion tokens and
+  no cached tokens; then 1000 prompt, 400 of them cached, and 500
+  completion; then 300 prompt with 500 cached and no completion tokens; and `model-b` reports 1000
+  prompt, 400 of them cached, and 500 completion
+- **Then** the records have `cost_usd` 0.006, 0.0054 (600 at 2.0, 400 at
+  0.5, 500 at 8.0), 0.00015 (cached tokens capped at the prompt's 300, with
+  a WARNING) and 0.006 (no cached rate: cached tokens at the prompt rate),
+  all with `priced == true` and each with its `cached_tokens`
 
 #### AC-4.1-4 — A model without a rate, or a response without usage, is flagged, not guessed
 
@@ -102,8 +109,10 @@ Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
 - **When** both calls are recorded
 - **Then** the first record keeps its tokens with `cost_usd == 0` and
   `priced == false`; the second has tokens 0 and `usage_missing == true`;
-  each gets a WARNING naming the model, the run does not fail, and the
-  report lists both kinds of call (AC-4.1-7)
+  the WARNING of the first names the model and the rate file and tells to
+  check it ("no rate for model Y: check that the rates in <rate file> are
+  up to date"), the WARNING of the second names the model, the run does
+  not fail, and the report lists both kinds of call (AC-4.1-7)
 
 #### AC-4.1-5 — An invalid rate table stops the run before any LLM call
 
@@ -133,12 +142,13 @@ Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
 - **When** the run ends, with no call by the test
 - **Then** `<run_id>.json` exists and is valid JSON with, per agent
   (`pm`, `coder`, `qa`), `calls`, `prompt_tokens`, `completion_tokens`,
-  `total_tokens` and `cost_usd`, plus the run's `total`, the rates used,
-  the run's `outcome`, the lists of unpriced calls and of calls without
+  `cached_tokens`, `total_tokens`, `cost_usd` and `provider_cost_usd`
+  (null when no call of the agent carried one), plus the run's `total`
+  with the same fields, the rates used, the run's `outcome`, the lists of unpriced calls and of calls without
   usage, and `records`: one
   entry per LLM call, in order, with `agent_name`, `node`, `task_id`, `model`,
-  `prompt_tokens`, `completion_tokens`, `cost_usd`, `provider_cost_usd`
-  and `priced`, and `tasks` (AC-4.1-27)
+  `prompt_tokens`, `cached_tokens`, `completion_tokens`, `cost_usd`,
+  `provider_cost_usd` and `priced`, and `tasks` (AC-4.1-27)
 
 #### AC-4.1-8 — The report is written whatever the outcome
 
@@ -387,14 +397,19 @@ Tests in `tests/test_run_log.py`.
 
 Decided in each task's map, not here:
 
-- How every LLM call reaches the recorder (a callback in the graph config,
-  or a wrapper around `get_chat_model`) and how the nodes' spans get their
-  metadata. Whatever is chosen must cover the PM's `structured_call`, the
-  Coder's ReACT and `reflect` calls, and the QA's calls (AC-4.1-2).
-- Whether `langchain-openai` exposes OpenRouter's `usage.cost` (AC-4.1-6).
-  If it does not, AC-4.1-6 and the report's provider fields are dropped or
-  read from the raw response.
-- Where the rate file lives and its format.
+- Decided (DEC-215): `run()` hands the graph one LangChain callback; the
+  agent comes from the node name LangGraph puts on each call and the
+  task from the node guard. To confirm in T1 and T3: that it is reached
+  from every path (the PM's `structured_call`, the Coder's
+  `create_agent`, `reflect`, and the QA's thread and event loop,
+  AC-4.1-2 and AC-4.1-15); a path that is not reached falls back to
+  wrapping its model.
+- Whether `langchain-openai` exposes OpenRouter's `usage.cost` (AC-4.1-6)
+  and the cached tokens (`input_token_details`). If it does not, they are
+  read from the raw response; if the response does not carry them either,
+  the provider's cost fields are dropped and cached tokens count as 0.
+- Where the rate file lives and its format (each model with its prompt,
+  cached prompt and completion rates and the date they were checked).
 - How the recorder and the spans learn the current `task_id` and `review_n`
   (the node guard already finds the task in progress, DEC-202), and whether
   the root span can carry the run's `outcome` once it ends; if LangSmith

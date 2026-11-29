@@ -383,7 +383,8 @@ each idea has a stable ID (`IMP-NNN`, never reused).
 - Notes: store the date each price was last checked next to it. When a
   model's price is older than a configurable age (default 30 days), a small
   tool reads the current price from OpenRouter's public model list
-  (`/api/v1/models`, field `pricing`) instead of searching the web: it is
+  (`/api/v1/models`, field `pricing`: `prompt`, `completion` and
+  `input_cache_read`) instead of searching the web: it is
   the same source that bills the calls. It proposes the new values and
   never edits the table on its own while a run is in progress. Compare with
   the `usage.cost` OpenRouter returns for each call to detect drift.
