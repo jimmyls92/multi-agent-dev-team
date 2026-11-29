@@ -4,7 +4,7 @@
 - **Sources:** lab handout `docs/labs/lab_4_1_tracing.md`, project guide
   (Module 4, `docs/course_reference.txt` Part A4, instructions 22, 24 and 28),
   rubric C4.1 and C4.4; regressions of C2.3, C3.3, C3.5, C3.6
-- **Decisions:** DEC-207..DEC-213 (the why lives there; do not repeat it
+- **Decisions:** DEC-207..DEC-214 (the why lives there; do not repeat it
   here); also DEC-104, DEC-166, DEC-180 (run context, limits)
 
 ## Goal
@@ -38,6 +38,7 @@ their own specs.
 | No structured logs | C4.1: structured logs let an assessor follow the run | JSON line per node invocation in `docs/run_logs/<run_id>.jsonl` (DEC-210) |
 | Mocked tests of the helpers and of calls to the originals; live tests with `--run-llm` | Tests must check behavior | Tests read the real run tree and the real recorder through an in-memory tracer and fake models; one live check |
 | `TRACE_FINDINGS` dict in `tracing.py` | — | Findings go in `docs/evidence/lab_4_1_trace_findings.md` (slowest span, highest-token span) |
+| `make_span_metadata` returns a dict; `token_log` entries are dicts | Typed data; tests must check the real shape | `UsageRecord`, the log line (`node`, `task_closed`, `run_finished`) and `CostReport` are Pydantic models, read back with their model in the tests (DEC-214) |
 | No notion of a task: spans are only `pm_node` and `coder_node` | Our loop runs `coder → reflect → qa` many times per task and closes tasks inside the QA node (no node for the end of a task) | `task_id` and `review_n` on every agent span and log line; the QA span that closes a task carries `task_status`; `task_closed` and `run_finished` are log events, not spans; the report has a per-task breakdown (DEC-213) |
 | Helpers `configure_tracing`, `make_span_metadata`, `new_run_id` | — | Kept under the same names in `orchestration/tracing.py` where they fit |
 
@@ -92,14 +93,17 @@ Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
 - **When** a call to `model-a` reports 1000 prompt and 500 completion tokens
 - **Then** its record has `cost_usd == 0.006` and `priced == true`
 
-#### AC-4.1-4 — A model without a rate is flagged, not guessed
+#### AC-4.1-4 — A model without a rate, or a response without usage, is flagged, not guessed
 
-- **Origin:** ours (DEC-212)
-- **Verify:** unit — `test_ac_4_1_4_unpriced_model`
-- **Given** a call to a model that is not in the rate table
-- **When** the call is recorded
-- **Then** the record keeps its tokens with `cost_usd == 0` and
-  `priced == false`, a WARNING names the model, and the run does not fail
+- **Origin:** C4.4, ours (DEC-212, DEC-214)
+- **Verify:** unit — `test_ac_4_1_4_unpriced_or_missing_usage`
+- **Given** a call to a model that is not in the rate table, and a call
+  whose response has no `usage_metadata` (or tokens that are not integers)
+- **When** both calls are recorded
+- **Then** the first record keeps its tokens with `cost_usd == 0` and
+  `priced == false`; the second has tokens 0 and `usage_missing == true`;
+  each gets a WARNING naming the model, the run does not fail, and the
+  report lists both kinds of call (AC-4.1-7)
 
 #### AC-4.1-5 — An invalid rate table stops the run before any LLM call
 
@@ -130,7 +134,8 @@ Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
 - **Then** `<run_id>.json` exists and is valid JSON with, per agent
   (`pm`, `coder`, `qa`), `calls`, `prompt_tokens`, `completion_tokens`,
   `total_tokens` and `cost_usd`, plus the run's `total`, the rates used,
-  the run's `outcome`, the list of unpriced calls and `records`: one
+  the run's `outcome`, the lists of unpriced calls and of calls without
+  usage, and `records`: one
   entry per LLM call, in order, with `agent_name`, `node`, `task_id`, `model`,
   `prompt_tokens`, `completion_tokens`, `cost_usd`, `provider_cost_usd`
   and `priced`, and `tasks` (AC-4.1-27)
@@ -309,6 +314,18 @@ Tests in `tests/test_run_log.py`.
   `cost_usd` and `duration_ms`, equal to the cost report's totals; an
   `unresolved` run is never written as `success`
 
+#### AC-4.1-28 — The log and the report read back with their Pydantic models
+
+- **Origin:** ours (DEC-214), C4.4
+- **Verify:** integration — `test_ac_4_1_28_read_back_with_models`
+- **Given** a two-task run with its `<run_id>.jsonl` and `<run_id>.json`
+- **When** every log line is parsed with the log-line model and the report
+  with `CostReport`
+- **Then** all parse without error, each line is of its declared `event`
+  (`node`, `task_closed` or `run_finished`), the report's totals are the
+  ones computed from its `records`, and a line or report with a missing
+  or extra field is rejected
+
 ### Tolerance and configuration (DEC-211)
 
 #### AC-4.1-19 — A run without tracing configured goes on
@@ -409,7 +426,7 @@ one commit. Task status: todo | map | in progress | review | done
 
 ### T4 — Structured run log and its task and run events · todo
 
-- **Covers:** AC-4.1-17, AC-4.1-18, AC-4.1-25, AC-4.1-26
+- **Covers:** AC-4.1-17, AC-4.1-18, AC-4.1-25, AC-4.1-26, AC-4.1-28
 - **Map:** to be written when the task starts.
 
 ### T5 — Telemetry never changes the result · todo

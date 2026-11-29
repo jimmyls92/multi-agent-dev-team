@@ -4408,7 +4408,7 @@ A decision can mix bases; then each part states its own.
 - Code: pending (Lab 4.1, T3)
 
 ### DEC-209 Run telemetry lives in a recorder, not in `ProjectState`
-- Date: 2026-11-24 · Area: Observability and cost (Lab 4.1) · Status: accepted
+- Date: 2026-11-24 · Area: Observability and cost (Lab 4.1) · Status: accepted (refined by DEC-214)
 - Basis: Preferred
 - Context: the lab keeps a `token_log` in the state. Our state is a typed
   Pydantic model read by the routers; nobody decides with token counts.
@@ -4509,3 +4509,29 @@ A decision can mix bases; then each part states its own.
   duration); only `task_id` without events (the end of a task would still
   be invisible); a per-task report only (no way to follow it in the log).
 - Code: pending (Lab 4.1, T2, T3, T4)
+
+### DEC-214 Own telemetry data are Pydantic models; missing provider usage is flagged
+- Date: 2026-11-29 · Area: Observability and cost (Lab 4.1) · Status: accepted
+- Basis: Preferred; refines DEC-209, DEC-212 and DEC-213
+- Context: the spec asked only for "valid JSON" for the log and the
+  report. The tokens and cost of each call come from the provider's
+  response, an external input (C4.6), but a malformed value is rare; what
+  really happens is that a response has no usage at all, which would make
+  a report that agrees with itself and is wrong (C4.4).
+- Decision: `UsageRecord`, the log line (a union discriminated by `event`:
+  `node`, `task_closed`, `run_finished`) and `CostReport` (with its
+  per-task summaries) are Pydantic models. The report's totals are
+  computed from its records, never stored apart, and the tests read the
+  files back with the model. The provider's usage gets no validation
+  layer: a call whose response has no tokens (missing or not integers) is
+  recorded with tokens 0, `usage_missing = true` and a WARNING, and the
+  report lists those calls beside the unpriced ones.
+- Why: our own artifacts have one definition of their fields, so the log,
+  the report and the spans cannot diverge, and a test checks their real
+  shape. A schema over the provider's numbers is not standard practice and
+  guards against a case that hardly happens, while the flag covers the one
+  that does.
+- Alternatives: full validation of the provider's usage (little risk, more
+  code); plain dicts (fields can diverge and tests only check that the file
+  is JSON).
+- Code: pending (Lab 4.1, T1, T2, T4)
