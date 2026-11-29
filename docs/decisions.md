@@ -4391,7 +4391,7 @@ A decision can mix bases; then each part states its own.
 - Code: pending (Lab 4.1, T3)
 
 ### DEC-208 One span per node invocation; `reflect` counts as the Coder
-- Date: 2026-11-24 · Area: Observability (Lab 4.1) · Status: accepted
+- Date: 2026-11-24 · Area: Observability (Lab 4.1) · Status: accepted (refined by DEC-213)
 - Basis: Required (C4.1: every PM, Coder and QA invocation is a child span)
 - Context: the lab traces only `pm_node` and `coder_node`, with the QA
   inside the Coder. Our graph has `pm`, `coder`, `reflect` and `qa` as
@@ -4428,7 +4428,7 @@ A decision can mix bases; then each part states its own.
 - Code: pending (Lab 4.1, T1)
 
 ### DEC-210 Every node invocation writes one JSON line to a per-run log
-- Date: 2026-11-24 · Area: Observability (Lab 4.1) · Status: accepted
+- Date: 2026-11-24 · Area: Observability (Lab 4.1) · Status: accepted (refined by DEC-213)
 - Basis: Required (C4.1: structured logs that let an assessor follow the run)
 - Context: the dashboard needs a key and a network; the assessor must be
   able to follow the same run from files.
@@ -4457,7 +4457,7 @@ A decision can mix bases; then each part states its own.
 - Code: pending (Lab 4.1, T3, T4)
 
 ### DEC-212 Cost is computed from configured rates; the provider's cost is a cross-check
-- Date: 2026-11-24 · Area: Cost (Lab 4.1) · Status: accepted
+- Date: 2026-11-24 · Area: Cost (Lab 4.1) · Status: accepted (refined by DEC-213)
 - Basis: Required (C4.4: tokens and estimated USD after every LLM call;
   the evidence asks for "cost calculation and configured rates")
 - Context: OpenRouter returns `usage.cost` for each call, but the rubric
@@ -4478,3 +4478,34 @@ A decision can mix bases; then each part states its own.
 - Alternatives: only `usage.cost` (no rates to show, nothing to test with
   fakes); fetch prices from the web on each run (network dependency).
 - Code: pending (Lab 4.1, T1, T2)
+
+### DEC-213 Spans and log lines carry the task; the end of a task and of the run are log events
+- Date: 2026-11-29 · Area: Observability and cost (Lab 4.1) · Status: accepted
+- Basis: Preferred; refines DEC-208, DEC-210 and DEC-212
+- Context: the graph is flat: `coder → reflect → qa` repeats for each task
+  and the task is closed inside the QA node, so no node marks its end. With
+  only node spans, the spans of two tasks cannot be told apart, nobody can
+  see how a task ended or what it cost, and the end of the run is only in
+  the report.
+- Decision: (1) every `coder`, `reflect` and `qa` span, log line and
+  usage record carries `task_id` and `review_n` (the k-th pass and the k-th
+  review of a task share k); the PM has neither. (2) The QA span that
+  closes a task carries `task_status` (`done` or `failed`) and
+  `closed_reason`. (3) The log gets two events that are not spans:
+  `task_closed` (status, reason, reviews, tokens, duration of the whole
+  task) right after the QA line that closes the task, and `run_finished`
+  (outcome, tasks done and failed, totals) as the last line. (4) The cost
+  report has `tasks`: per task, its status, reviews, tokens and cost, with
+  the PM's calls as `no_task`; tasks plus `no_task` add up to `total`.
+- Why: a task is the unit people ask about, and a span for it cannot be
+  the parent of nodes that repeat in a loop without wrapping the graph by
+  hand, which risks duplicate spans or a second root trace (C4.1). Metadata
+  and events add the information without touching the tree. All of it is
+  additive: C4.1 and C4.4 keep their required fields.
+- Limits: whether the root span can carry the run's `outcome` depends on
+  what LangSmith lets us update at the end; if not, it stays in the
+  `run_finished` line and the report.
+- Alternatives: a synthetic span per task (duplicates or orphans, a fake
+  duration); only `task_id` without events (the end of a task would still
+  be invisible); a per-task report only (no way to follow it in the log).
+- Code: pending (Lab 4.1, T2, T3, T4)

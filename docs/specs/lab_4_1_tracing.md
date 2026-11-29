@@ -4,7 +4,7 @@
 - **Sources:** lab handout `docs/labs/lab_4_1_tracing.md`, project guide
   (Module 4, `docs/course_reference.txt` Part A4, instructions 22, 24 and 28),
   rubric C4.1 and C4.4; regressions of C2.3, C3.3, C3.5, C3.6
-- **Decisions:** DEC-207..DEC-212 (the why lives there; do not repeat it
+- **Decisions:** DEC-207..DEC-213 (the why lives there; do not repeat it
   here); also DEC-104, DEC-166, DEC-180 (run context, limits)
 
 ## Goal
@@ -14,7 +14,9 @@ PM, Coder (ReACT pass and `reflect`) and QA invocation as a child span,
 carrying `agent_name`, `token_count`, `tool_calls` and `duration_ms`. Every
 LLM call is recorded as it happens, with its tokens and USD cost per agent,
 and each run writes `docs/cost_reports/<run_id>.json` and a per-run
-structured log whose totals match the spans.
+structured log whose totals match the spans. Every agent span and log line
+of a task carries its `task_id` and `review_n`, the end of each task and of
+the run are log events, and the report breaks the cost down per task.
 
 This spec covers C4.1 and C4.4 together: the span's `token_count` and the
 cost report come from the same recorder (DEC-209). There is no later lab
@@ -36,6 +38,7 @@ their own specs.
 | No structured logs | C4.1: structured logs let an assessor follow the run | JSON line per node invocation in `docs/run_logs/<run_id>.jsonl` (DEC-210) |
 | Mocked tests of the helpers and of calls to the originals; live tests with `--run-llm` | Tests must check behavior | Tests read the real run tree and the real recorder through an in-memory tracer and fake models; one live check |
 | `TRACE_FINDINGS` dict in `tracing.py` | — | Findings go in `docs/evidence/lab_4_1_trace_findings.md` (slowest span, highest-token span) |
+| No notion of a task: spans are only `pm_node` and `coder_node` | Our loop runs `coder → reflect → qa` many times per task and closes tasks inside the QA node (no node for the end of a task) | `task_id` and `review_n` on every agent span and log line; the QA span that closes a task carries `task_status`; `task_closed` and `run_finished` are log events, not spans; the report has a per-task breakdown (DEC-213) |
 | Helpers `configure_tracing`, `make_span_metadata`, `new_run_id` | — | Kept under the same names in `orchestration/tracing.py` where they fit |
 
 ## Acceptance criteria
@@ -65,8 +68,8 @@ Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
 - **When** a run makes several LLM calls
 - **Then** that count grows by exactly one per call, so each record exists
   before the next call starts (not summed at the end of the run), and each
-  holds `agent_name`, `node`, `model`, `prompt_tokens`, `completion_tokens`
-  and `cost_usd`
+  holds `agent_name`, `node`, `task_id` (null for the PM), `model`,
+  `prompt_tokens`, `completion_tokens` and `cost_usd`
 
 #### AC-4.1-2 — No LLM call escapes the recorder
 
@@ -128,9 +131,9 @@ Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
   (`pm`, `coder`, `qa`), `calls`, `prompt_tokens`, `completion_tokens`,
   `total_tokens` and `cost_usd`, plus the run's `total`, the rates used,
   the run's `outcome`, the list of unpriced calls and `records`: one
-  entry per LLM call, in order, with `agent_name`, `node`, `model`,
+  entry per LLM call, in order, with `agent_name`, `node`, `task_id`, `model`,
   `prompt_tokens`, `completion_tokens`, `cost_usd`, `provider_cost_usd`
-  and `priced`
+  and `priced`, and `tasks` (AC-4.1-27)
 
 #### AC-4.1-8 — The report is written whatever the outcome
 
@@ -155,7 +158,20 @@ Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
   equal `total`, and `total_tokens == prompt_tokens + completion_tokens`
   everywhere, so an assessor can reconcile the report from the file alone
 
-### Tracing (DEC-207, DEC-208)
+#### AC-4.1-27 — The report breaks the cost down per task
+
+- **Origin:** C4.4, ours (DEC-213)
+- **Verify:** integration — `test_ac_4_1_27_report_per_task`
+- **Given** a two-task run (one approved after a review sent it back, one
+  `failed` at the review limit)
+- **When** the report is read
+- **Then** `tasks` has one entry per task with `task_id`, `status`,
+  `closed_reason`, `reviews`, `prompt_tokens`, `completion_tokens`,
+  `total_tokens` and `cost_usd`, each equal to the sum of the `records`
+  with that `task_id`; the PM's records (no task) appear as `no_task`; the
+  tasks plus `no_task` add up to `total`
+
+### Tracing (DEC-207, DEC-208, DEC-213)
 
 Tests in `tests/test_tracing.py` with the in-memory tracer.
 
@@ -179,7 +195,7 @@ Tests in `tests/test_tracing.py` with the in-memory tracer.
   2 `reflect`, 2 `qa`; looping run: 1 `pm`, 2 `coder`, 2 `reflect`, 2
   `qa`), each a child of the root
 
-#### AC-4.1-12 — Each agent span has the four required fields
+#### AC-4.1-12 — Each agent span has the required fields and its task
 
 - **Origin:** C4.1
 - **Verify:** integration — `test_ac_4_1_12_span_metadata_fields`
@@ -188,7 +204,10 @@ Tests in `tests/test_tracing.py` with the in-memory tracer.
 - **Then** it has `agent_name` in `pm`, `coder`, `qa`, `node`,
   `token_count` (integer ≥ 0), `tool_calls` (integer ≥ 0) and `duration_ms`
   (number > 0); `reflect` spans have `agent_name == "coder"` and
-  `node == "reflect"`
+  `node == "reflect"`; the `coder`, `reflect` and `qa` spans also have
+  `task_id` and `review_n` (the k-th pass and the k-th review of a task share
+  `k`), and the `pm` span has neither, so the spans of each task can be
+  grouped in the dashboard
 
 #### AC-4.1-13 — The metadata values are the real ones
 
@@ -229,7 +248,18 @@ Tests in `tests/test_tracing.py` with the in-memory tracer.
 - **Then** the root run's id equals the `run_id` in the report and in every
   line of the run log, and it is a valid UUID4 different on each run
 
-### Run log (DEC-210)
+#### AC-4.1-24 — The QA span that closes a task says how it ended
+
+- **Origin:** ours (DEC-213)
+- **Verify:** integration — `test_ac_4_1_24_closing_span_status`
+- **Given** a looping run (the first review sends the task back, the second
+  approves it) and a run whose task ends `failed` at the review limit
+- **When** the spans are read
+- **Then** the QA span of the closing review has `task_status == "done"`
+  (or `"failed"` with `closed_reason`), the QA span of the review that sent
+  the task back has no `task_status`, and the other spans never have one
+
+### Run log (DEC-210, DEC-213)
 
 Tests in `tests/test_run_log.py`.
 
@@ -240,8 +270,9 @@ Tests in `tests/test_run_log.py`.
 - **Given** a looping run, with `docs/run_logs/` pointed at a temp folder
 - **When** the run ends
 - **Then** `<run_id>.jsonl` has one valid JSON line per agent span, in order,
-  each with `run_id`, `agent_name`, `node`, `duration_ms`, `token_count`,
-  `tool_calls` and `status`, and the values equal the span's
+  each with `event == "node"`, `run_id`, `agent_name`, `node`, `task_id`,
+  `review_n`, `duration_ms`, `token_count`, `tool_calls` and `status`, and
+  the values equal the span's
 
 #### AC-4.1-18 — A failing node is logged as an error and the trace stays whole
 
@@ -252,6 +283,31 @@ Tests in `tests/test_run_log.py`.
 - **When** the run ends
 - **Then** that invocation has a span and a log line with `status == "error"`,
   the later nodes have none, and there is still one root
+
+#### AC-4.1-25 — Closing a task writes a `task_closed` event
+
+- **Origin:** ours (DEC-213)
+- **Verify:** integration — `test_ac_4_1_25_task_closed_event`
+- **Given** a two-task run where the first task is approved and the second
+  ends `failed`
+- **When** the run ends
+- **Then** the log has, right after the QA line that closed each task, one
+  line with `event == "task_closed"`, `run_id`, `task_id`, `status`
+  (`done` or `failed`), `closed_reason` (for `failed`), `reviews`,
+  `token_count` and `duration_ms` of the whole task; the task's `token_count`
+  equals the sum of its agent lines; the line is not a span
+
+#### AC-4.1-26 — The end of the run writes a `run_finished` event
+
+- **Origin:** ours (DEC-213), C3.3
+- **Verify:** integration — `test_ac_4_1_26_run_finished_event`
+- **Given** runs that end `success`, `unresolved`, with an `error` and out
+  of time
+- **When** each ends
+- **Then** its log ends with exactly one line with `event == "run_finished"`,
+  `run_id`, the run's `outcome`, `tasks_done`, `tasks_failed`, `token_count`,
+  `cost_usd` and `duration_ms`, equal to the cost report's totals; an
+  `unresolved` run is never written as `success`
 
 ### Tolerance and configuration (DEC-211)
 
@@ -322,6 +378,11 @@ Decided in each task's map, not here:
   If it does not, AC-4.1-6 and the report's provider fields are dropped or
   read from the raw response.
 - Where the rate file lives and its format.
+- How the recorder and the spans learn the current `task_id` and `review_n`
+  (the node guard already finds the task in progress, DEC-202), and whether
+  the root span can carry the run's `outcome` once it ends; if LangSmith
+  does not allow updating it, the outcome stays in the `run_finished` line
+  and the report (AC-4.1-26).
 - That the context of the trace survives the QA's thread and event loop
   (AC-4.1-15); it is the likeliest cause of a second root.
 
@@ -335,23 +396,28 @@ one commit. Task status: todo | map | in progress | review | done
 - **Covers:** AC-4.1-1, AC-4.1-2, AC-4.1-3, AC-4.1-4, AC-4.1-5, AC-4.1-6
 - **Map:** to be written when the task starts.
 
-### T2 — Cost report at the end of every run · todo
+### T2 — Cost report at the end of every run, per agent and per task · todo
 
-- **Covers:** AC-4.1-7, AC-4.1-8, AC-4.1-9
+- **Covers:** AC-4.1-7, AC-4.1-8, AC-4.1-9, AC-4.1-27
 - **Map:** to be written when the task starts.
 
-### T3 — One root trace and span metadata · todo
+### T3 — One root trace and span metadata, with task fields · todo
 
 - **Covers:** AC-4.1-10, AC-4.1-11, AC-4.1-12, AC-4.1-13, AC-4.1-14,
-  AC-4.1-15, AC-4.1-16
+  AC-4.1-15, AC-4.1-16, AC-4.1-24
 - **Map:** to be written when the task starts.
 
-### T4 — Structured run log and telemetry tolerance · todo
+### T4 — Structured run log and its task and run events · todo
 
-- **Covers:** AC-4.1-17, AC-4.1-18, AC-4.1-19, AC-4.1-20, AC-4.1-21
+- **Covers:** AC-4.1-17, AC-4.1-18, AC-4.1-25, AC-4.1-26
 - **Map:** to be written when the task starts.
 
-### T5 — Configuration, live run and evidence · todo
+### T5 — Telemetry never changes the result · todo
+
+- **Covers:** AC-4.1-19, AC-4.1-20, AC-4.1-21
+- **Map:** to be written when the task starts.
+
+### T6 — Configuration, live run and evidence · todo
 
 - **Covers:** AC-4.1-22, AC-4.1-23
 - **Map:** to be written when the task starts.
