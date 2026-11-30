@@ -50,8 +50,10 @@ from agents.coder_agent import CoderRunContext, make_coder_node
 from agents.coder_reflection import make_reflect_node
 from agents.pm_agent import MAX_TASKS, make_pm_node
 from agents.qa_agent import Review, make_qa_node
+from orchestration.pricing import RatesError
 from orchestration.settings import LoopSettings, load_loop_settings
 from orchestration.state import ProjectState
+from orchestration.telemetry import RunTelemetry
 
 PM_NODE = "pm"
 CODER_NODE = "coder"
@@ -279,6 +281,7 @@ def run(
     pm_model: BaseChatModel | None = None,
     coder_model: BaseChatModel | None = None,
     qa_review: Review | None = None,
+    telemetry: RunTelemetry | None = None,
 ) -> ProjectState:
     """Returns the final state of one run of the team graph for a requirement.
 
@@ -295,6 +298,8 @@ def run(
         pm_model: Chat model for the PM; None uses the configured one.
         coder_model: Chat model for the Coder; None uses the configured one.
         qa_review: Does the QA's work for one task; None uses ``run_qa``.
+        telemetry: The run's telemetry; None creates it from the
+            environment (DEC-219). Tests pass their own to read it.
 
     Returns:
         The final state, validated as ``ProjectState`` (the graph yields
@@ -308,6 +313,10 @@ def run(
         settings = load_loop_settings(os.environ)
     except ValueError as exc:
         return _failed(state, f"Settings: {exc}")
+    try:
+        telemetry = telemetry or RunTelemetry.start(os.environ)  # DEC-212, DEC-219
+    except RatesError as exc:
+        return _failed(state, f"Rates: {exc}")
     try:
         # DEC-114: read at call time, so the configured (or test) folders apply.
         archive = workspace.archive_workspace(tools.handlers.CODER_WORKSPACE_DIR, workspace.REPO_ROOT)
@@ -336,7 +345,7 @@ def run(
         for last in build_graph(pm_model, coder_model, qa_review).stream(
             state,
             context=CoderRunContext(settings=settings),
-            config={"recursion_limit": limit},
+            config={"recursion_limit": limit, "callbacks": [telemetry.callback]},
             stream_mode="values",
         ):
             # DEC-120: each step's notes are logged as soon as the step ends.

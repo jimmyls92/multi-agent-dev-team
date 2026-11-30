@@ -1,0 +1,5 @@
+{
+  "openai/gpt-4.1": {"prompt": 2.0, "completion": 8.0, "cached_prompt": 0.5, "checked_on": "2026-11-30"},
+  "openai/gpt-4.1-mini": {"prompt": 0.4, "completion": 1.6, "cached_prompt": 0.1, "checked_on": "2026-11-30"},
+  "google/gemini-2.5-flash": {"prompt": 0.3, "completion": 2.5, "cached_prompt": 0.03, "checked_on": "2026-11-30"}
+}

@@ -411,3 +411,21 @@ each idea has a stable ID (`IMP-NNN`, never reused).
 - Notes: raised while reviewing V6 in Lab 4.1. Decide the classes and the
   map from error to action in the spec of C4.2 and C4.3. In Lab 4.1,
   `usage_missing` and unpriced calls are of the "other" kind.
+
+### IMP-027 Count the model attempts that the OpenAI client retries by itself
+- Status: idea
+- Area: Cost tracking (Lab 4.1, with the C4.2 spec)
+- Why: `ChatOpenAI` retries a failed HTTP request on its own (429, 5xx). The
+  usage callback fires once per model invocation, so the failed attempts are
+  not seen. They are normally not billed, but an attempt that times out in
+  the middle of a response could be, and the cost report would be short by
+  that amount. When C4.2 adds our own retries around each call, it must also
+  be decided whether each attempt counts as a call (record and span) or only
+  the one that answers.
+- Rubric: C4.4 (the cost reports must stay consistent) and C4.2 (retries at
+  the single call). No criterion breaks today: the report counts what
+  answered.
+- Notes: compare the report's total with the provider's invoice (the real
+  source of truth). If the gap matters, set `max_retries=0` on `ChatOpenAI`
+  and let our own retry layer own every attempt, so each one passes through
+  the callback.

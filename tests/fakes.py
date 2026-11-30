@@ -29,9 +29,12 @@ class ScriptedChatModel(GenericFakeChatModel):
     Attributes:
         replies: Replies still to give, in call order.
         calls: Messages received by each call, in order.
+        model_name: Model id the callbacks see (``ls_model_name``), so tests
+            can price calls (DEC-212).
     """
     replies: list[AIMessage | Exception] = []
     calls: list[list[BaseMessage]] = []
+    model_name: str = "fake-model"
 
     def __init__(self, replies: list[AIMessage | Exception], **kwargs: Any):
         """Initialises the model with its replies.

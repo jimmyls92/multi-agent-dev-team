@@ -1,6 +1,6 @@
 # Spec: Lab 4.1 — Tracing, token tracking and cost report
 
-- **Status:** draft
+- **Status:** approved (2026-11-30)
 - **Sources:** lab handout `docs/labs/lab_4_1_tracing.md`, project guide
   (Module 4, `docs/course_reference.txt` Part A4, instructions 22, 24 and 28),
   rubric C4.1 and C4.4; regressions of C2.3, C3.3, C3.5, C3.6
@@ -458,7 +458,7 @@ Decided in each task's map, not here:
 Each task covers at least one AC, is reviewable in ~15 minutes and ends in
 one commit. Task status: todo | map | in progress | review | done
 
-### T1 — Usage recorder and rate table · todo
+### T1 — Usage recorder and rate table · review
 
 - **Covers:** AC-4.1-1, AC-4.1-2, AC-4.1-3, AC-4.1-4, AC-4.1-5, AC-4.1-6
 - **Map:** to be written when the task starts.

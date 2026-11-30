@@ -18,6 +18,7 @@ import logging
 from collections.abc import Callable
 
 from orchestration.state import ProjectState, TaskState
+from orchestration.usage import current_task_id
 
 logger = logging.getLogger(__name__)
 
@@ -68,13 +69,15 @@ def guard_node(name: str, node: Callable[..., dict], task_of: TaskOf = task_in_p
         Returns:
             The node's update, or the error update.
         """
+        task = task_of(state)
+        # DEC-213: the usage callback reads the task of the call from here.
+        token = current_task_id.set(task.task_id if task else None)
         try:
             return node(state, *args, **kwargs)
         except Exception as exc:  # DEC-202: no node raises out of the graph
             error = f"{type(exc).__name__}: {exc}"
             logger.exception("%s failed: %s", name, error)
             update = {"progress": [f"{name}: failed — {error}"], "error": error}
-            task = task_of(state)
             if task is not None:
                 update["tasks"] = [
                     t.model_copy(update={"status": "failed", "closed_reason": f"{name} error: {error}"})
@@ -82,5 +85,7 @@ def guard_node(name: str, node: Callable[..., dict], task_of: TaskOf = task_in_p
                     for t in state.tasks
                 ]
             return update
+        finally:
+            current_task_id.reset(token)
 
     return guarded
