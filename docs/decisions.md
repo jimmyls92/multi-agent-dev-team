@@ -4553,10 +4553,12 @@ A decision can mix bases; then each part states its own.
   from the node name LangGraph adds to the metadata of each call
   (`reflect` counts as `coder`, DEC-208); the task and the review number
   are set by the node guard before the node runs.
-  The same handler counts the tool calls (`on_tool_start`) of the Coder
-  and of the improvement passes `reflect` runs, because their tools are
-  LangChain tools. The QA reads by MCP and runs pytest without LangChain
-  tools, so those two places keep a counter of their own.
+  The tool calls of the Coder and of the improvement passes `reflect`
+  runs are counted in the Coder's own tool middleware (`validate_tool_call`,
+  T3), not in the handler: the handler's `on_tool_start` never fires for a
+  call the middleware rejects, and a rejected call is a call made. The QA
+  reads by MCP and runs pytest without LangChain tools, so those two places
+  keep a counter of their own (T3b).
 - Why: no agent changes, one place for every call, and it also works with
   the fake models of the tests, because the callbacks fire for any chat
   model.

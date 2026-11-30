@@ -14,7 +14,10 @@ Typical usage example:
 """
 
 import logging
+import threading
+from collections import Counter
 from contextvars import ContextVar
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -32,6 +35,62 @@ UNKNOWN = "unknown"
 
 # The task the running node works on; set by the node guard (DEC-213).
 current_task_id: ContextVar[str | None] = ContextVar("current_task_id", default=None)
+
+
+@dataclass
+class NodeStats:
+    """What one execution of a graph node has used so far (DEC-213).
+
+    The node guard opens one per execution; the usage recorder and the
+    Coder's tool middleware fill it, so the span's counts and the cost
+    report come from the same records.
+
+    Attributes:
+        tokens: Prompt plus completion tokens of the calls made so far.
+        tools: Tool calls by tool name.
+        tool_errors: Tool calls that returned an error.
+    """
+    tokens: int = 0
+    tools: Counter = field(default_factory=Counter)
+    tool_errors: int = 0
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def add_tokens(self, n: int) -> None:
+        """Adds the tokens of one finished call.
+
+        Args:
+            n: Prompt plus completion tokens.
+        """
+        with self._lock:
+            self.tokens += n
+
+    def add_tool(self, name: str, error: bool) -> None:
+        """Adds one tool call.
+
+        Args:
+            name: Tool name.
+            error: Whether the call returned an error.
+        """
+        with self._lock:
+            self.tools[name] += 1
+            self.tool_errors += int(error)
+
+
+# The node execution that is running; set by the node guard (DEC-213).
+current_stats: ContextVar[NodeStats | None] = ContextVar("current_stats", default=None)
+
+
+def count_tool(name: str, error: bool = False) -> None:
+    """Counts one tool call in the node execution that is running, if any.
+
+    Args:
+        name: Tool name.
+        error: Whether the call returned an error (an invalid argument, a
+            timeout, a failed read), not a pytest run with failing tests.
+    """
+    stats = current_stats.get()
+    if stats is not None:
+        stats.add_tool(name, error)
 
 
 class UsageRecord(BaseModel):
@@ -125,6 +184,9 @@ class UsageRecorder:
                 cost_usd=cost or 0.0, priced=cost is not None, **extra,
             )
         self.records.append(record)
+        stats = current_stats.get()
+        if stats is not None:
+            stats.add_tokens(record.prompt_tokens + record.completion_tokens)
         return record
 
 

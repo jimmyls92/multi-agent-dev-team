@@ -135,7 +135,10 @@ def _linked_list_draft() -> dict:
     }
 
 
-def _team_run(isolated_run, tmp_path, qa_script: list[AIMessage], coder_script: list[AIMessage]):
+def _team_run(
+    isolated_run, tmp_path, qa_script: list[AIMessage], coder_script: list[AIMessage],
+    telemetry: RunTelemetry | None = None,
+):
     """Runs the whole team on two tasks with fake models and a real QA for the first.
 
     Args:
@@ -143,11 +146,12 @@ def _team_run(isolated_run, tmp_path, qa_script: list[AIMessage], coder_script: 
         tmp_path: Pytest's temporary directory.
         qa_script: Replies of the QA's test-writing model.
         coder_script: Replies of the Coder's model (ReACT and evaluation).
+        telemetry: The run's telemetry; None makes one with the test rates.
 
     Returns:
         The telemetry of the run and the models used (PM, Coder, QA).
     """
-    telemetry = RunTelemetry(RATES)
+    telemetry = telemetry or RunTelemetry(RATES)
 
     def probe(replies):
         """Returns a probe model that reads this run's telemetry."""
@@ -170,21 +174,21 @@ def _team_run(isolated_run, tmp_path, qa_script: list[AIMessage], coder_script: 
     return telemetry, (pm, coder, qa_model)
 
 
-def _two_task_run(isolated_run, tmp_path):
+def _two_task_run(isolated_run, tmp_path, telemetry=None):
     """Returns a run where both tasks are approved at the first review."""
     coder = successful_task(LINKED_LIST, "linked_list.py") + [clean_evaluation(2)]
     coder += successful_task("X = 1\n", "file_2.py") + [clean_evaluation(1)]
-    return _team_run(isolated_run, tmp_path, [_draft_reply(VALID_DRAFT)], coder)
+    return _team_run(isolated_run, tmp_path, [_draft_reply(VALID_DRAFT)], coder, telemetry)
 
 
-def _looping_run(isolated_run, tmp_path):
+def _looping_run(isolated_run, tmp_path, telemetry=None):
     """Returns a run where the QA sends the first task back once and then approves."""
     coder = successful_task(TAIL_APPEND, "linked_list.py") + [clean_evaluation(2)]
     coder += successful_task(LINKED_LIST, "linked_list.py") + [clean_evaluation(2)]
     coder += successful_task("X = 1\n", "file_2.py") + [clean_evaluation(1)]
     qa = [_draft_reply(VALID_DRAFT, "draft_1"), _review_reply({"fixes": [{"failure": 0, "fix": FIX}]}),
           _draft_reply(VALID_DRAFT, "draft_2")]
-    return _team_run(isolated_run, tmp_path, qa, coder)
+    return _team_run(isolated_run, tmp_path, qa, coder, telemetry)
 
 
 @pytest.mark.timeout(120)

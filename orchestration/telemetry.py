@@ -18,6 +18,8 @@ import uuid
 from collections.abc import Mapping
 from pathlib import Path
 
+from langchain_core.callbacks import BaseCallbackHandler
+
 from orchestration.cost_report import build_report, write_report
 from orchestration.pricing import RateTable, RatesError, load_rates
 from orchestration.state import ProjectState
@@ -51,7 +53,8 @@ class RunTelemetry:
         rates: The run's rate table; None when it could not be loaded.
         rates_error: Why the table could not be loaded; empty when it could.
         recorder: Records of every LLM call of the run.
-        callback: LangChain callback to hand the graph in its config.
+        callback: LangChain callback that records the LLM calls.
+        callbacks: Every callback to hand the graph; tests add a tracer.
     """
 
     def __init__(self, rates: RateTable | None, rates_error: str = ""):
@@ -66,6 +69,7 @@ class RunTelemetry:
         self.rates_error = rates_error
         self.recorder = UsageRecorder(rates or RateTable(models={}))
         self.callback = UsageCallback(self.recorder)
+        self.callbacks: list[BaseCallbackHandler] = [self.callback]
 
     @classmethod
     def start(cls, env: Mapping[str, str]) -> "RunTelemetry":
@@ -85,6 +89,23 @@ class RunTelemetry:
             return cls(load_rates(_in_repo(env.get("RATES_FILE") or DEFAULT_RATES_FILE)))
         except RatesError as exc:
             return cls(None, str(exc))
+
+    def graph_config(self, recursion_limit: int) -> dict:
+        """Returns the config the graph runs with: its limit, callbacks and root id.
+
+        The run's id is the id of the root trace (C4.1, DEC-207).
+
+        Args:
+            recursion_limit: Most graph steps the run may take.
+
+        Returns:
+            The LangGraph config.
+        """
+        return {
+            "recursion_limit": recursion_limit,
+            "callbacks": self.callbacks,
+            "run_id": uuid.UUID(self.run_id),
+        }
 
     def close(self, state: ProjectState) -> None:
         """Writes the cost report of the finished run (DEC-218).

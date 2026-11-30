@@ -655,4 +655,4 @@ def make_reflect_node(
             **send(state, request),
         }
 
-    return guard_node("Reflect", reflect_node)  # DEC-202: the node never raises out of the graph
+    return guard_node("Reflect", reflect_node, graph_node="reflect")  # DEC-202: the node never raises out of the graph

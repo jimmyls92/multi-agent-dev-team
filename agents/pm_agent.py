@@ -376,4 +376,4 @@ def make_pm_node(model: BaseChatModel | None = None) -> Callable[[ProjectState],
             "error": "",
         }
 
-    return guard_node("PM Agent", pm_node)  # DEC-202: the node never raises out of the graph
+    return guard_node("PM Agent", pm_node, graph_node="pm")  # DEC-202: the node never raises out of the graph

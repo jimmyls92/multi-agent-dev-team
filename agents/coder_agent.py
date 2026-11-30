@@ -72,6 +72,7 @@ from orchestration.state import (
     StepRecord,
     TaskState,
 )
+from orchestration.usage import count_tool
 from tools import ExecutionResult
 from tools.agent_tools import AGENT_TOOLS, check_tool_call
 from tools.handlers import resolve_in_workspace
@@ -271,10 +272,14 @@ def validate_tool_call(request, handler):
     error = check_tool_call(call["name"], call["args"])
     if error is not None:
         logger.info("Rejected tool call: %s", error)
+        count_tool(call["name"], error=True)  # DEC-217: a rejected call is still a call made
         return ToolMessage(
             content=error, tool_call_id=call["id"], name=call["name"], status="error"
         )
-    return handler(request)
+    result = handler(request)
+    content = str(getattr(result, "content", ""))
+    count_tool(call["name"], error=getattr(result, "status", "") == "error" or content.startswith("Error:"))
+    return result
 
 
 @after_model(can_jump_to=["model"])
@@ -1068,7 +1073,7 @@ def make_coder_node(
         return current[0] if current and not close_tasks else _next_pending(state.tasks)
 
     # DEC-202: the node never raises out of the graph; a fatal error fails its task.
-    return guard_node("Coder Agent", coder_node, task_of=current_task)
+    return guard_node("Coder Agent", coder_node, task_of=current_task, graph_node="coder")
 
 
 MAX_ITERATIONS_MESSAGE = (

@@ -1825,7 +1825,7 @@ def make_qa_node(review: Review | None = None) -> Callable[[ProjectState, Runtim
         )
         return {"tasks": tasks_update, "progress": [note], "error": "", **update}
 
-    return guard_node("QA", qa_node)  # DEC-202: the node never raises out of the graph
+    return guard_node("QA", qa_node, graph_node="qa")  # DEC-202: the node never raises out of the graph
 
 
 def _with_task_state(tasks: list[TaskState], task_id: str, **update) -> list[TaskState]:

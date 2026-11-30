@@ -371,7 +371,7 @@ def _run(
         for last in build_graph(pm_model, coder_model, qa_review).stream(
             state,
             context=CoderRunContext(settings=settings),
-            config={"recursion_limit": limit, "callbacks": [telemetry.callback]},
+            config=telemetry.graph_config(limit),
             stream_mode="values",
         ):
             # DEC-120: each step's notes are logged as soon as the step ends.

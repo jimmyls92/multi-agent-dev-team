@@ -468,10 +468,16 @@ one commit. Task status: todo | map | in progress | review | done
 - **Covers:** AC-4.1-7, AC-4.1-8, AC-4.1-9, AC-4.1-27
 - **Map:** to be written when the task starts.
 
-### T3 — One root trace and span metadata, with task fields · todo
+### T3 — One root trace and span metadata, with task fields · review
 
 - **Covers:** AC-4.1-10, AC-4.1-11, AC-4.1-12, AC-4.1-13, AC-4.1-14,
-  AC-4.1-15, AC-4.1-16, AC-4.1-24, AC-4.1-29
+  AC-4.1-16, AC-4.1-24 (the QA's own tools are counted in T3b; the
+  Coder's and `reflect`'s here)
+- **Map:** approved 2026-11-30.
+
+### T3b — The QA's tools inside the trace · todo
+
+- **Covers:** AC-4.1-15, AC-4.1-29 (and the QA part of AC-4.1-13)
 - **Map:** to be written when the task starts.
 
 ### T4 — Structured run log and its task and run events · todo
