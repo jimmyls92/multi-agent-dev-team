@@ -4,7 +4,7 @@
 - **Sources:** lab handout `docs/labs/lab_4_1_tracing.md`, project guide
   (Module 4, `docs/course_reference.txt` Part A4, instructions 22, 24 and 28),
   rubric C4.1 and C4.4; regressions of C2.3, C3.3, C3.5, C3.6
-- **Decisions:** DEC-207..DEC-216 (the why lives there; do not repeat it
+- **Decisions:** DEC-207..DEC-218 (the why lives there; do not repeat it
   here); also DEC-104, DEC-166, DEC-180 (run context, limits)
 
 ## Goal
@@ -122,7 +122,9 @@ Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
   that is not valid JSON
 - **When** `run()` starts
 - **Then** the final state has `error` naming the file and the model or
-  field, and no model was invoked
+  field, no model was invoked, and the run still writes its report (no
+  calls, no rates) and its `run_finished` line with `result == "error"`
+  (AC-4.1-8)
 
 #### AC-4.1-6 — The provider's cost is kept as a cross-check
 
@@ -144,21 +146,22 @@ Tests in `tests/test_usage.py` and `tests/test_cost_report.py`.
   (`pm`, `coder`, `qa`), `calls`, `prompt_tokens`, `completion_tokens`,
   `cached_tokens`, `total_tokens`, `cost_usd` and `provider_cost_usd`
   (null when no call of the agent carried one), plus the run's `total`
-  with the same fields, the rates used, the run's `outcome`, the lists of unpriced calls and of calls without
+  with the same fields, the rates used, the run's `result` and `reason` (DEC-218), the lists of unpriced calls and of calls without
   usage, and `records`: one
   entry per LLM call, in order, with `agent_name`, `node`, `task_id`, `model`,
   `prompt_tokens`, `cached_tokens`, `completion_tokens`, `cost_usd`,
   `provider_cost_usd` and `priced`, and `tasks` (AC-4.1-27)
 
-#### AC-4.1-8 — The report is written whatever the outcome
+#### AC-4.1-8 — The report is written whatever the way the run ends
 
-- **Origin:** C4.4
+- **Origin:** C4.4, ours (DEC-218)
 - **Verify:** integration — `test_ac_4_1_8_report_on_every_outcome`
-- **Given** runs that end `unresolved` (review limit), with an `error` (the
-  PM fails) and out of time
+- **Given** runs that end `unresolved` (review limit), `unresolved` out of
+  time, with an `error` (the PM fails), and with an `error` before the
+  graph starts (invalid loop settings, a workspace that cannot be archived)
 - **When** each ends
-- **Then** each has its report, with the `outcome` it ended with and the
-  calls made up to that point
+- **Then** each has its report, with the `result` and `reason` it ended
+  with and the calls made up to that point (none for the last one)
 
 #### AC-4.1-9 — The totals reconcile with the recorded calls
 
@@ -222,7 +225,10 @@ Tests in `tests/test_tracing.py` with the in-memory tracer.
   `node == "reflect"`; the `coder`, `reflect` and `qa` spans also have
   `task_id` and `review_n` (the k-th pass and the k-th review of a task share
   `k`), and the `pm` span has neither, so the spans of each task can be
-  grouped in the dashboard
+  grouped in the dashboard; a node that made tool calls also has
+  `tool_calls_by_name` (tool name → count) and, if any call failed,
+  `tool_errors` (integer ≥ 1); both are left out when there is nothing to
+  count, to keep the span short
 
 #### AC-4.1-13 — The metadata values are the real ones
 
@@ -233,8 +239,12 @@ Tests in `tests/test_tracing.py` with the in-memory tracer.
 - **When** the run ends
 - **Then** each span's `token_count` equals the prompt plus completion
   tokens of the records made inside it, and `tool_calls` equals the tool
-  calls its node made (the Coder's ReACT tools; the QA's MCP reads and
-  test runs; 0 for the PM and for `reflect`)
+  calls its node made (the Coder's ReACT tools; the tools of the
+  improvement passes that `reflect` runs, 0 when none runs; the QA's MCP
+  reads and test runs; 0 for the PM); `tool_calls_by_name` adds up to
+  `tool_calls`; and `tool_errors` equals the calls that returned an error
+  (an invalid argument, a timeout, a failed read), not the pytest runs
+  that finished with failing tests
 
 #### AC-4.1-14 — Spans and cost report agree
 
@@ -274,6 +284,20 @@ Tests in `tests/test_tracing.py` with the in-memory tracer.
   (or `"failed"` with `closed_reason`), the QA span of the review that sent
   the task back has no `task_status`, and the other spans never have one
 
+#### AC-4.1-29 — The QA's tools are tool spans under its span
+
+- **Origin:** C4.1, ours (DEC-217)
+- **Verify:** integration — `test_ac_4_1_29_qa_tool_spans`
+- **Given** a run that uses the real `run_qa` path (its thread and event
+  loop) with a fake model, so the QA reads the Coder's files by MCP and runs
+  pytest
+- **When** the tracer's runs are collected
+- **Then** each MCP read and each pytest run is a run of type `tool` named
+  after the call (`read_file`, `run_pytest`, ...), a descendant of the `qa`
+  span, with its arguments as input and its result as output (truncated at
+  the tool's own output limit); the count of these runs equals the QA
+  span's `tool_calls`; and no second root appears
+
 ### Run log (DEC-210, DEC-213)
 
 Tests in `tests/test_run_log.py`.
@@ -287,7 +311,9 @@ Tests in `tests/test_run_log.py`.
 - **Then** `<run_id>.jsonl` has one valid JSON line per agent span, in order,
   each with `event == "node"`, `run_id`, `agent_name`, `node`, `task_id`,
   `review_n`, `duration_ms`, `token_count`, `tool_calls` and `status`, and
-  the values equal the span's
+  the values equal the span's; `tool_calls_by_name` and `tool_errors`
+  appear only when the span has them, and the line holds no tool arguments
+  or results
 
 #### AC-4.1-18 — A failing node is logged as an error and the trace stays whole
 
@@ -301,28 +327,33 @@ Tests in `tests/test_run_log.py`.
 
 #### AC-4.1-25 — Closing a task writes a `task_closed` event
 
-- **Origin:** ours (DEC-213)
+- **Origin:** ours (DEC-213, DEC-218)
 - **Verify:** integration — `test_ac_4_1_25_task_closed_event`
 - **Given** a two-task run where the first task is approved and the second
-  ends `failed`
-- **When** the run ends
-- **Then** the log has, right after the QA line that closed each task, one
-  line with `event == "task_closed"`, `run_id`, `task_id`, `status`
-  (`done` or `failed`), `closed_reason` (for `failed`), `reviews`,
-  `token_count` and `duration_ms` of the whole task; the task's `token_count`
-  equals the sum of its agent lines; the line is not a span
+  ends `failed`; a run out of time with a task in progress; and a run where
+  the Coder's pass raises
+- **When** each run ends
+- **Then** the log has one line with `event == "task_closed"`, `run_id`,
+  `task_id`, `status` (`done` or `failed`), `closed_reason` (for `failed`),
+  `reviews`, `token_count` and `duration_ms` of the whole task for every
+  task that closed, written where the task closes: right after the QA line
+  when the QA closes it, by the `out_of_time` node for the tasks it closes,
+  and by the node guard for the task of the node that raised; the task's
+  `token_count` equals the sum of its agent lines; the line is not a span
 
-#### AC-4.1-26 — The end of the run writes a `run_finished` event
+#### AC-4.1-26 — The end of the run writes a `run_finished` event with its result
 
 - **Origin:** ours (DEC-213), C3.3
 - **Verify:** integration — `test_ac_4_1_26_run_finished_event`
-- **Given** runs that end `success`, `unresolved`, with an `error` and out
-  of time
+- **Given** runs that end `success`, `unresolved` (review limit and out
+  of time) and with an `error`, including one that fails before the graph
+  starts
 - **When** each ends
 - **Then** its log ends with exactly one line with `event == "run_finished"`,
-  `run_id`, the run's `outcome`, `tasks_done`, `tasks_failed`, `token_count`,
-  `cost_usd` and `duration_ms`, equal to the cost report's totals; an
-  `unresolved` run is never written as `success`
+  `run_id`, `result` (`success`, `unresolved` or `error`, the same word as
+  the `RESULT:` line of `main.py`), `reason`, `tasks_done`, `tasks_failed`,
+  `token_count`, `cost_usd` and `duration_ms`, equal to the cost report's
+  totals; an `unresolved` run is never written as `success`
 
 #### AC-4.1-28 — The log and the report read back with their Pydantic models
 
@@ -337,6 +368,9 @@ Tests in `tests/test_run_log.py`.
   or extra field is rejected
 
 ### Tolerance and configuration (DEC-211)
+
+Tests in `tests/test_telemetry_tolerance.py`; the live check in
+`tests/test_tracing_live.py`.
 
 #### AC-4.1-19 — A run without tracing configured goes on
 
@@ -354,7 +388,7 @@ Tests in `tests/test_run_log.py`.
 - **Verify:** unit — `test_ac_4_1_20_unwritable_outputs`
 - **Given** `docs/cost_reports/` and `docs/run_logs/` that cannot be written
 - **When** a run ends
-- **Then** the final state, the outcome and the exit code are the ones the
+- **Then** the final state, the result and the exit code are the ones the
   run would have had, and a WARNING names each file that failed
 
 #### AC-4.1-21 — Instrumentation does not change the result
@@ -412,8 +446,8 @@ Decided in each task's map, not here:
   cached prompt and completion rates and the date they were checked).
 - How the recorder and the spans learn the current `task_id` and `review_n`
   (the node guard already finds the task in progress, DEC-202), and whether
-  the root span can carry the run's `outcome` once it ends; if LangSmith
-  does not allow updating it, the outcome stays in the `run_finished` line
+  the root span can carry the run's `result` once it ends; if LangSmith
+  does not allow updating it, the result stays in the `run_finished` line
   and the report (AC-4.1-26).
 - That the context of the trace survives the QA's thread and event loop
   (AC-4.1-15); it is the likeliest cause of a second root.
@@ -436,7 +470,7 @@ one commit. Task status: todo | map | in progress | review | done
 ### T3 — One root trace and span metadata, with task fields · todo
 
 - **Covers:** AC-4.1-10, AC-4.1-11, AC-4.1-12, AC-4.1-13, AC-4.1-14,
-  AC-4.1-15, AC-4.1-16, AC-4.1-24
+  AC-4.1-15, AC-4.1-16, AC-4.1-24, AC-4.1-29
 - **Map:** to be written when the task starts.
 
 ### T4 — Structured run log and its task and run events · todo

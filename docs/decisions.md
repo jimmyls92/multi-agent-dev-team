@@ -4553,6 +4553,10 @@ A decision can mix bases; then each part states its own.
   from the node name LangGraph adds to the metadata of each call
   (`reflect` counts as `coder`, DEC-208); the task and the review number
   are set by the node guard before the node runs.
+  The same handler counts the tool calls (`on_tool_start`) of the Coder
+  and of the improvement passes `reflect` runs, because their tools are
+  LangChain tools. The QA reads by MCP and runs pytest without LangChain
+  tools, so those two places keep a counter of their own.
 - Why: no agent changes, one place for every call, and it also works with
   the fake models of the tests, because the callbacks fire for any chat
   model.
@@ -4605,3 +4609,60 @@ A decision can mix bases; then each part states its own.
   rates to show, DEC-212); ignoring the cache (the cost is overestimated
   and the gap with the provider cannot be explained).
 - Code: pending (Lab 4.1, T1, T2)
+
+### DEC-217 Tool detail lives in LangSmith; our fields keep counts and stay short
+- Date: 2026-11-30 · Area: Observability (Lab 4.1) · Status: accepted
+- Basis: Preferred; refines DEC-210, DEC-213 and DEC-215
+- Context: `tool_calls` alone is one number. The Coder's and `reflect`'s
+  tools are LangChain tools, so LangSmith already records each call with
+  its name, arguments and result. The QA's MCP reads and pytest runs are
+  not, so nothing shows them. And nobody reading the log offline can tell
+  eight reads from one execution.
+- Decision: (1) The QA's MCP reads and pytest runs are traced as spans of
+  type `tool`, children of its span, with their arguments and result
+  (truncated at the tool's own limit); they are the same calls that its
+  `tool_calls` counts. (2) The span and the log line add `tool_calls_by_name`
+  (name → count) and `tool_errors`, left out when empty or zero. A tool
+  error is a call that returned an error, not a pytest run with failing
+  tests. (3) Arguments and results are never copied to the log or to the
+  cost report: the log is a local file that may end up in the public
+  repository, and those data include code and paths.
+- Why: the detail needed to debug is where it already is, and the QA gets
+  the same visibility as the Coder. Counts by name and errors can be read
+  without an account. Leaving out empty fields keeps each span and line
+  short, so the required fields stay in front.
+- Limits: the tool spans of the QA depend on the trace reaching its thread
+  and event loop (AC-4.1-15, AC-4.1-29). The README of the Module (C4.9)
+  explains how to read the log (for example with `jq`).
+- Alternatives: arguments and results in the log (long lines, code in a
+  file that may be public); only the total (no offline view, nothing for
+  the QA); a span per tool for the Coder too (LangSmith already makes it).
+- Code: pending (Lab 4.1, T3, T4)
+
+### DEC-218 Every end of a task and of a run is logged, and the run has a `result`
+- Date: 2026-11-30 · Area: Observability (Lab 4.1) · Status: accepted
+- Basis: Preferred; refines DEC-213 and DEC-211
+- Context: a review of the map against the code found three holes in
+  DEC-213. A task is also closed by the `out_of_time` node (a node the
+  guard does not wrap, so no span and no QA line) and by the guard after an
+  exception. `run()` can end with an `error` before the graph starts
+  (invalid loop settings, a workspace that cannot be archived, and now an
+  invalid rate table), so no report and no closing line would exist. And
+  `ProjectState.outcome` only knows `success` and `unresolved`, while
+  `main.py` also prints `RESULT: error`.
+- Decision: (1) `task_closed` is written by the code that closes the task:
+  right after the QA line when the QA closes it, by `out_of_time` for the
+  tasks it closes and by the guard for the task of the node that raised.
+  (2) `run()` always ends by writing the `run_finished` line and the cost
+  report, also when it ends before the graph starts; a report with no
+  calls and no rates is still the truth. (3) The report and `run_finished`
+  carry `result` (`success`, `unresolved` or `error`, the word `main.py`
+  prints in its `RESULT:` line) and a `reason` (for example "time limit
+  reached", "review limit on t2", "PM failed"). The computed
+  `ProjectState.outcome` does not change.
+- Why: no end is left without a record, and the log, the report and the
+  console say the same word.
+- Alternatives: give `ProjectState.outcome` a third value (touches the
+  state contract, V9); write the report only when the graph ran (the
+  evaluator forces exactly those failures).
+- Code: pending (Lab 4.1, T2, T4)

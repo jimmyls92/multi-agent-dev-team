@@ -388,3 +388,26 @@ each idea has a stable ID (`IMP-NNN`, never reused).
   the same source that bills the calls. It proposes the new values and
   never edits the table on its own while a run is in progress. Compare with
   the `usage.cost` OpenRouter returns for each call to detect drift.
+
+## Resilience (Module 4)
+
+### IMP-026 Classify errors as permanent, transient or other, and act on each
+- Status: idea
+- Area: Resilience (Module 4, C4.2 and C4.3 spec)
+- Why: each failure has its own handling today: a corrective retry for an
+  invalid LLM output (DEC-088), no retry for an invalid A2A message because
+  it is a deterministic bug of our code (DEC-170), a timeout per LLM call
+  (DEC-166), the node guard for any exception (DEC-202). One shared
+  classification would make the choice explicit: a permanent error (a bug,
+  an invalid input, a missing rate) is not retried and closes its scope; a
+  transient one (timeout, network, rate limit) is retried with backoff and
+  counts toward the circuit breaker; the rest (a response without usage,
+  a partial output) get their own handling.
+- Rubric: C4.2 (retries only on LLM and tool calls, at most 3, backoff with
+  jitter, at the single call) and C4.3 (the breaker opens after 3
+  consecutive failures; only transient failures should count). Risk: a
+  wrong class retries a permanent error or makes a transient one fatal;
+  the default must be the conservative one.
+- Notes: raised while reviewing V6 in Lab 4.1. Decide the classes and the
+  map from error to action in the spec of C4.2 and C4.3. In Lab 4.1,
+  `usage_missing` and unpriced calls are of the "other" kind.
