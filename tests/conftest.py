@@ -153,6 +153,17 @@ def _temporary_cost_reports(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _temporary_run_logs(tmp_path, monkeypatch):
+    """Points the run log of every test to ``tmp_path / "run_logs"``.
+
+    Args:
+        tmp_path: Pytest's per-test temporary directory.
+        monkeypatch: Pytest's monkeypatch fixture.
+    """
+    monkeypatch.setenv("RUN_LOG_DIR", str(tmp_path / "run_logs"))
+
+
+@pytest.fixture(autouse=True)
 def _fresh_coder_agent():
     """Clears the Coder's cached default agent before and after every test.
 

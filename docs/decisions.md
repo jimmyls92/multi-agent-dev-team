@@ -4683,8 +4683,10 @@ A decision can mix bases; then each part states its own.
   also before the graph starts (DEC-218): closing writes the cost report and
   the `run_finished` line. The node guard talks to it, not to the recorder,
   the log or the report. `run()` only creates it and closes it; `graph.py` is
-  modified in T1 and T2 (T2 splits `run()` into a wrapper that closes the
-  telemetry and the body, because the body returns early in several places). `tracing.py` keeps the LangSmith helpers of the lab;
+  modified in T1, T2 and T4 (T2 splits `run()` into a wrapper that closes the
+  telemetry and the body, because the body returns early in several places;
+  T4 makes the telemetry the active one of the run, and the `out_of_time`
+  node, which the guard does not wrap, writes its own `task_closed` lines). `tracing.py` keeps the LangSmith helpers of the lab;
   `instrumented_pipeline.py` is not created (no wrappers, DEC-207).
   `usage.py`, `pricing.py`, `cost_report.py` and `run_log.py` stay separate
   files: each changes for its own reason (provider rates, output formats).

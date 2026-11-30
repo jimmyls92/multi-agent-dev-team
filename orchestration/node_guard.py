@@ -19,6 +19,7 @@ import time
 from collections.abc import Callable
 
 from orchestration.state import ProjectState, TaskState
+from orchestration.telemetry import current_telemetry
 from orchestration.tracing import make_span_metadata, set_node_metadata
 from orchestration.usage import AGENT_OF_NODE, NodeStats, current_stats, current_task_id
 
@@ -75,6 +76,26 @@ def _span_metadata(
     return meta.model_dump(exclude_none=True)
 
 
+def _log_node(metadata: dict, status: str, started: float, state: ProjectState, update: dict) -> None:
+    """Writes the node's log line and, for each task the node closed, its ``task_closed`` line (DEC-213).
+
+    Args:
+        metadata: The span's metadata.
+        status: ``ok`` or ``error``.
+        started: ``time.monotonic()`` when the node started.
+        state: The state the node started from.
+        update: The update the node returns.
+    """
+    telemetry = current_telemetry.get()
+    if telemetry is None:
+        return
+    telemetry.record_node(metadata, status, started)
+    before = {task.task_id: task.status for task in state.tasks}
+    for task in update.get("tasks", []):
+        if task.status in ("done", "failed") and before.get(task.task_id) != task.status:
+            telemetry.task_closed(task)
+
+
 def guard_node(
     name: str, node: Callable[..., dict], task_of: TaskOf = task_in_progress, graph_node: str | None = None
 ) -> Callable[..., dict]:
@@ -119,9 +140,11 @@ def guard_node(
         task_token = current_task_id.set(task.task_id if task else None)
         stats_token = current_stats.set(stats)
         try:
+            status = "ok"
             try:
                 update = node(state, *args, **kwargs)
             except Exception as exc:  # DEC-202: no node raises out of the graph
+                status = "error"
                 error = f"{type(exc).__name__}: {exc}"
                 logger.exception("%s failed: %s", name, error)
                 update = {"progress": [f"{name}: failed — {error}"], "error": error}
@@ -132,7 +155,9 @@ def guard_node(
                         for t in state.tasks
                     ]
             if graph_node is not None:
-                set_node_metadata(_span_metadata(graph_node, task, stats, started, update))
+                metadata = _span_metadata(graph_node, task, stats, started, update)
+                set_node_metadata(metadata)
+                _log_node(metadata, status, started, state, update)
             return update
         finally:
             current_task_id.reset(task_token)

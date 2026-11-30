@@ -480,7 +480,7 @@ one commit. Task status: todo | map | in progress | review | done
 - **Covers:** AC-4.1-15, AC-4.1-29 (and the QA part of AC-4.1-13)
 - **Map:** approved 2026-11-30.
 
-### T4 — Structured run log and its task and run events · todo
+### T4 — Structured run log and its task and run events · review
 
 - **Covers:** AC-4.1-17, AC-4.1-18, AC-4.1-25, AC-4.1-26, AC-4.1-28
 - **Map:** to be written when the task starts.

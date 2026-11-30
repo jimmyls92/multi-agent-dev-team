@@ -52,7 +52,7 @@ from agents.pm_agent import MAX_TASKS, make_pm_node
 from agents.qa_agent import Review, make_qa_node
 from orchestration.settings import LoopSettings, load_loop_settings
 from orchestration.state import ProjectState
-from orchestration.telemetry import RunTelemetry
+from orchestration.telemetry import RunTelemetry, current_telemetry
 
 PM_NODE = "pm"
 CODER_NODE = "coder"
@@ -177,6 +177,11 @@ def out_of_time(state: ProjectState) -> dict:
     note = (f"Run out of time (time limit ended at {state.deadline_at}): "
             f"{', '.join(closed)} closed as failed.")
     logger.warning(note)
+    telemetry = current_telemetry.get()
+    if telemetry is not None:  # DEC-218: this node is not guarded, so it logs the closings itself
+        for task in tasks:
+            if task.task_id in closed:
+                telemetry.task_closed(task)
     return {"tasks": tasks, "progress": [note]}
 
 
@@ -309,7 +314,8 @@ def run(
         ValidationError: If the requirement is empty.
     """
     telemetry = telemetry or RunTelemetry.start(os.environ)  # DEC-212, DEC-219
-    state = _run(requirement, pm_model, coder_model, qa_review, telemetry)
+    with telemetry.activate():
+        state = _run(requirement, pm_model, coder_model, qa_review, telemetry)
     telemetry.close(state)  # DEC-218: every way of ending leaves its report
     return state
 

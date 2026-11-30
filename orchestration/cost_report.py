@@ -34,6 +34,8 @@ class Totals(BaseModel):
         provider_cost_usd: Sum of the costs the provider reported; None when
             no call of the group carried one (a cross-check only, DEC-212).
     """
+    model_config = ConfigDict(extra="forbid")
+
     calls: int = 0
     prompt_tokens: int = 0
     cached_tokens: int = 0
@@ -56,6 +58,8 @@ class TaskCost(BaseModel):
         total_tokens: Prompt plus completion tokens.
         cost_usd: Cost of those calls.
     """
+    model_config = ConfigDict(extra="forbid")
+
     task_id: str
     status: str
     closed_reason: str = ""
@@ -82,7 +86,7 @@ class CostReport(BaseModel):
         usage_missing_calls: Positions in ``records`` of calls without usage.
         records: Every LLM call, in order.
     """
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     run_id: str
     result: str
