@@ -4666,3 +4666,27 @@ A decision can mix bases; then each part states its own.
   state contract, V9); write the report only when the graph ran (the
   evaluator forces exactly those failures).
 - Code: pending (Lab 4.1, T2, T4)
+
+### DEC-219 One `RunTelemetry` object per run holds the recorder, the log and the report
+- Date: 2026-11-30 · Area: Observability (Lab 4.1) · Status: accepted
+- Basis: Preferred; refines DEC-209, DEC-210 and DEC-218
+- Context: in the first plan `run()` created the recorder, loaded the rates,
+  wrote the report and wrote `run_finished` by itself, so four tasks (T1 to
+  T4) each added a piece to `orchestration/graph.py`, and the run's logic got
+  mixed with its measurement. The handout also puts everything in
+  `tracing.py` and `instrumented_pipeline.py`, which do not fit our graph.
+- Decision: `orchestration/telemetry.py` defines `RunTelemetry`. It is
+  created once at the start of `run()` (it loads the rates, creates the
+  recorder, the run log and the `run_id`) and closed at the end, on any exit,
+  also before the graph starts (DEC-218): closing writes the cost report and
+  the `run_finished` line. The node guard talks to it, not to the recorder,
+  the log or the report. `run()` only creates it and closes it; `graph.py` is
+  modified in T1 only. `tracing.py` keeps the LangSmith helpers of the lab;
+  `instrumented_pipeline.py` is not created (no wrappers, DEC-207).
+  `usage.py`, `pricing.py`, `cost_report.py` and `run_log.py` stay separate
+  files: each changes for its own reason (provider rates, output formats).
+- Why: one place to break to test "telemetry never changes the result"
+  (DEC-211), and `run()` does not grow with each task.
+- Alternatives: `run()` coordinates each piece (four tasks touch it); put the
+  object in `tracing.py` (the file would stop looking like the lab's).
+- Code: pending (Lab 4.1, T1 to T4)

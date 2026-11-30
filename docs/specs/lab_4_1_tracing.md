@@ -4,7 +4,7 @@
 - **Sources:** lab handout `docs/labs/lab_4_1_tracing.md`, project guide
   (Module 4, `docs/course_reference.txt` Part A4, instructions 22, 24 and 28),
   rubric C4.1 and C4.4; regressions of C2.3, C3.3, C3.5, C3.6
-- **Decisions:** DEC-207..DEC-218 (the why lives there; do not repeat it
+- **Decisions:** DEC-207..DEC-219 (the why lives there; do not repeat it
   here); also DEC-104, DEC-166, DEC-180 (run context, limits)
 
 ## Goal
@@ -41,6 +41,7 @@ their own specs.
 | `make_span_metadata` returns a dict; `token_log` entries are dicts | Typed data; tests must check the real shape | `UsageRecord`, the log line (`node`, `task_closed`, `run_finished`) and `CostReport` are Pydantic models, read back with their model in the tests (DEC-214) |
 | No notion of a task: spans are only `pm_node` and `coder_node` | Our loop runs `coder → reflect → qa` many times per task and closes tasks inside the QA node (no node for the end of a task) | `task_id` and `review_n` on every agent span and log line; the QA span that closes a task carries `task_status`; `task_closed` and `run_finished` are log events, not spans; the report has a per-task breakdown (DEC-213) |
 | Helpers `configure_tracing`, `make_span_metadata`, `new_run_id` | — | Kept under the same names in `orchestration/tracing.py` where they fit |
+| `instrumented_pipeline.py` with traced wrappers and its own pipeline | One graph, one root | Not created: the node guard instruments the nodes; `run()` creates and closes a `RunTelemetry` (`orchestration/telemetry.py`) that holds the recorder, the log and the report (DEC-219) |
 
 ## Acceptance criteria
 
@@ -431,7 +432,7 @@ Tests in `tests/test_telemetry_tolerance.py`; the live check in
 
 Decided in each task's map, not here:
 
-- Decided (DEC-215): `run()` hands the graph one LangChain callback; the
+- Decided (DEC-215, DEC-219): `run()` creates the run's `RunTelemetry`, which hands the graph one LangChain callback; the
   agent comes from the node name LangGraph puts on each call and the
   task from the node guard. To confirm in T1 and T3: that it is reached
   from every path (the PM's `structured_call`, the Coder's
