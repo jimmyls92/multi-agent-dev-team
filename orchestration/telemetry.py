@@ -22,11 +22,13 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from langchain_core.callbacks import BaseCallbackHandler
+from langsmith import tracing_context
 
 from orchestration.cost_report import build_report, write_report
 from orchestration.pricing import RateTable, RatesError, load_rates
 from orchestration.run_log import NodeLine, RunFinishedLine, RunLog, TaskClosedLine
 from orchestration.state import ProjectState, TaskState
+from orchestration.tracing import tracing_status
 from orchestration.usage import UsageCallback, UsageRecorder
 from orchestration.workspace import REPO_ROOT
 
@@ -112,9 +114,16 @@ class RunTelemetry:
         Yields:
             This telemetry.
         """
+        reason = tracing_status(os.environ)
+        if reason:  # DEC-211: no LangSmith trace, no retries, no 401 noise; the run goes on
+            logger.warning(
+                "LangSmith tracing is off (%s): the run is not traced; "
+                "the cost report and the run log are still written", reason,
+            )
         token = current_telemetry.set(self)
         try:
-            yield self
+            with tracing_context(enabled=False if reason else None):
+                yield self
         finally:
             current_telemetry.reset(token)
 

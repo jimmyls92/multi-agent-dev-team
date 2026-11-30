@@ -40,7 +40,7 @@ their own specs.
 | `TRACE_FINDINGS` dict in `tracing.py` | — | Findings go in `docs/evidence/lab_4_1_trace_findings.md` (slowest span, highest-token span) |
 | `make_span_metadata` returns a dict; `token_log` entries are dicts | Typed data; tests must check the real shape | `UsageRecord`, the log line (`node`, `task_closed`, `run_finished`) and `CostReport` are Pydantic models, read back with their model in the tests (DEC-214) |
 | No notion of a task: spans are only `pm_node` and `coder_node` | Our loop runs `coder → reflect → qa` many times per task and closes tasks inside the QA node (no node for the end of a task) | `task_id` and `review_n` on every agent span and log line; the QA span that closes a task carries `task_status`; `task_closed` and `run_finished` are log events, not spans; the report has a per-task breakdown (DEC-213) |
-| Helpers `configure_tracing`, `make_span_metadata`, `new_run_id` | — | Kept under the same names in `orchestration/tracing.py` where they fit |
+| Helpers `configure_tracing`, `make_span_metadata`, `new_run_id` | — | `make_span_metadata` and `new_run_id` kept in `orchestration/tracing.py`; `configure_tracing` becomes `tracing_status`, which says why tracing is off (the environment is not touched) |
 | `instrumented_pipeline.py` with traced wrappers and its own pipeline | One graph, one root | Not created: the node guard instruments the nodes; `run()` creates and closes a `RunTelemetry` (`orchestration/telemetry.py`) that holds the recorder, the log and the report (DEC-219) |
 
 ## Acceptance criteria
@@ -485,7 +485,7 @@ one commit. Task status: todo | map | in progress | review | done
 - **Covers:** AC-4.1-17, AC-4.1-18, AC-4.1-25, AC-4.1-26, AC-4.1-28
 - **Map:** to be written when the task starts.
 
-### T5 — Telemetry never changes the result · todo
+### T5 — Telemetry never changes the result · review
 
 - **Covers:** AC-4.1-19, AC-4.1-20, AC-4.1-21
 - **Map:** to be written when the task starts.

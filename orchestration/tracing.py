@@ -15,7 +15,7 @@ Typical usage example:
 
 import logging
 import uuid
-from collections.abc import Iterator, MutableMapping
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -27,8 +27,6 @@ from pydantic import BaseModel
 from orchestration.usage import count_tool
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_PROJECT = "multi-agent-dev-team"
 
 
 class SpanMetadata(BaseModel):
@@ -69,20 +67,21 @@ def new_run_id() -> str:
     return str(uuid.uuid4())
 
 
-def configure_tracing(env: MutableMapping[str, str]) -> bool:
-    """Returns whether LangSmith tracing is on, naming a default project if needed.
+def tracing_status(env: Mapping[str, str]) -> str:
+    """Returns why LangSmith tracing cannot work in this run, or an empty string when it can.
 
     Args:
-        env: Environment variables; ``LANGSMITH_PROJECT`` is set to the
-            default project when tracing is on and it is not.
+        env: Environment variables.
 
     Returns:
-        True when ``LANGSMITH_TRACING`` is ``true``.
+        ``LANGSMITH_TRACING is not true``, ``LANGSMITH_API_KEY is not set``
+        or an empty string.
     """
-    on = env.get("LANGSMITH_TRACING", "").lower() == "true"
-    if on:
-        env.setdefault("LANGSMITH_PROJECT", DEFAULT_PROJECT)
-    return on
+    if env.get("LANGSMITH_TRACING", "").lower() != "true":
+        return "LANGSMITH_TRACING is not true"
+    if not env.get("LANGSMITH_API_KEY"):
+        return "LANGSMITH_API_KEY is not set"
+    return ""
 
 
 def make_span_metadata(

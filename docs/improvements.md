@@ -429,3 +429,19 @@ each idea has a stable ID (`IMP-NNN`, never reused).
   source of truth). If the gap matters, set `max_retries=0` on `ChatOpenAI`
   and let our own retry layer own every attempt, so each one passes through
   the callback.
+
+### IMP-028 Retry the sending of traces to LangSmith when the connection fails
+- Status: idea
+- Area: Observability (Lab 4.1)
+- Why: LangSmith sends each trace in the background. If the connection fails
+  (network down, the service unreachable) it warns and the trace of that run
+  is lost; the run itself is never affected (DEC-211). A short retry with
+  backoff would keep the trace of a run that hit a passing network problem.
+- Rubric: C4.1 (the trace must exist for an assessor's run) and C4.2 (retries
+  with exponential backoff and jitter, at most 3). No criterion breaks: the
+  run never waits for the trace.
+- Notes: retry only connection failures. A missing or invalid API key is not
+  retried: the run turns tracing off for itself with one WARNING (T5). Check
+  first whether the LangSmith client already retries a failed send, and
+  decide whether to wrap it or to configure it. Keep it in the background so
+  the run is never slower.
