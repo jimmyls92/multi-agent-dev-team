@@ -463,7 +463,7 @@ one commit. Task status: todo | map | in progress | review | done
 - **Covers:** AC-4.1-1, AC-4.1-2, AC-4.1-3, AC-4.1-4, AC-4.1-5, AC-4.1-6
 - **Map:** to be written when the task starts.
 
-### T2 — Cost report at the end of every run, per agent and per task · todo
+### T2 — Cost report at the end of every run, per agent and per task · review
 
 - **Covers:** AC-4.1-7, AC-4.1-8, AC-4.1-9, AC-4.1-27
 - **Map:** to be written when the task starts.

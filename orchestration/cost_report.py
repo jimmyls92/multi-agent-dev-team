@@ -1,0 +1,178 @@
+"""Cost report of a run: tokens and USD per agent and per task (DEC-212, DEC-213, DEC-218).
+
+Every number is added up from the list of LLM calls the report carries, so
+an assessor can reconcile the file alone: each agent's tokens and cost are
+the sum of its calls, each task's likewise, and the agents (and the tasks
+plus the PM's calls that belong to no task) add up to the total.
+
+Typical usage example:
+
+    report = build_report(run_id, state, recorder.records, rates)
+    path = write_report(report, Path("docs/cost_reports"))
+"""
+
+from collections.abc import Iterable
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict
+
+from orchestration.pricing import ModelRate, RateTable
+from orchestration.state import ProjectState
+from orchestration.usage import UsageRecord
+
+
+class Totals(BaseModel):
+    """Tokens and cost of a group of LLM calls.
+
+    Attributes:
+        calls: Number of calls.
+        prompt_tokens: Prompt tokens, cached ones included.
+        cached_tokens: Prompt tokens served from the provider's cache.
+        completion_tokens: Completion tokens.
+        total_tokens: Prompt plus completion tokens.
+        cost_usd: Cost from the configured rates.
+        provider_cost_usd: Sum of the costs the provider reported; None when
+            no call of the group carried one (a cross-check only, DEC-212).
+    """
+    calls: int = 0
+    prompt_tokens: int = 0
+    cached_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    cost_usd: float = 0.0
+    provider_cost_usd: float | None = None
+
+
+class TaskCost(BaseModel):
+    """Tokens and cost of one task, with how it ended.
+
+    Attributes:
+        task_id: The task.
+        status: Final status of the task.
+        closed_reason: Why it closed unapproved; empty when it did not.
+        reviews: QA reviews the task had.
+        prompt_tokens: Prompt tokens of the calls made for the task.
+        completion_tokens: Completion tokens of those calls.
+        total_tokens: Prompt plus completion tokens.
+        cost_usd: Cost of those calls.
+    """
+    task_id: str
+    status: str
+    closed_reason: str = ""
+    reviews: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    cost_usd: float = 0.0
+
+
+class CostReport(BaseModel):
+    """The report written at the end of every run.
+
+    Attributes:
+        run_id: Id of the run; the file is named after it.
+        result: ``success``, ``unresolved`` or ``error``, as ``main.py`` prints.
+        reason: Why the run ended that way; empty on success.
+        agents: Totals per agent (``pm``, ``coder``, ``qa``).
+        total: Totals of the whole run.
+        tasks: Cost of each task, in order.
+        no_task: Cost of the calls that belong to no task (the PM's).
+        rates: Rates of the models that made a call.
+        unpriced_calls: Positions in ``records`` of calls with no rate.
+        usage_missing_calls: Positions in ``records`` of calls without usage.
+        records: Every LLM call, in order.
+    """
+    model_config = ConfigDict(frozen=True)
+
+    run_id: str
+    result: str
+    reason: str = ""
+    agents: dict[str, Totals]
+    total: Totals
+    tasks: list[TaskCost]
+    no_task: Totals
+    rates: dict[str, ModelRate]
+    unpriced_calls: list[int]
+    usage_missing_calls: list[int]
+    records: list[UsageRecord]
+
+
+def _totals(records: Iterable[UsageRecord]) -> Totals:
+    """Returns the totals of some calls.
+
+    Args:
+        records: The calls to add up.
+
+    Returns:
+        Their tokens and costs.
+    """
+    records = list(records)
+    prompt = sum(r.prompt_tokens for r in records)
+    completion = sum(r.completion_tokens for r in records)
+    provider = [r.provider_cost_usd for r in records if r.provider_cost_usd is not None]
+    return Totals(
+        calls=len(records),
+        prompt_tokens=prompt,
+        cached_tokens=sum(r.cached_tokens for r in records),
+        completion_tokens=completion,
+        total_tokens=prompt + completion,
+        cost_usd=sum(r.cost_usd for r in records),
+        provider_cost_usd=sum(provider) if provider else None,
+    )
+
+
+def build_report(
+    run_id: str, state: ProjectState, records: list[UsageRecord], rates: RateTable | None
+) -> CostReport:
+    """Returns the report of a run from its final state and its LLM calls.
+
+    Args:
+        run_id: Id of the run.
+        state: Final state; gives the result and the tasks' outcome.
+        records: Every LLM call of the run, in order.
+        rates: The rate table; None when it could not be loaded.
+
+    Returns:
+        The report, with every total computed from ``records``.
+    """
+    result, reason = state.verdict()
+    tasks = []
+    for task in state.tasks:
+        mine = _totals(r for r in records if r.task_id == task.task_id)
+        tasks.append(TaskCost(
+            task_id=task.task_id, status=task.status, closed_reason=task.closed_reason, reviews=task.reviews,
+            prompt_tokens=mine.prompt_tokens, completion_tokens=mine.completion_tokens,
+            total_tokens=mine.total_tokens, cost_usd=mine.cost_usd,
+        ))
+    used = {r.model for r in records}
+    return CostReport(
+        run_id=run_id, result=result, reason=reason,
+        agents={name: _totals(r for r in records if r.agent_name == name)
+                for name in sorted({r.agent_name for r in records})},
+        total=_totals(records),
+        tasks=tasks,
+        no_task=_totals(r for r in records if r.task_id is None),
+        rates={model: rate for model, rate in (rates.models if rates else {}).items() if model in used},
+        unpriced_calls=[i for i, r in enumerate(records) if not r.priced],
+        usage_missing_calls=[i for i, r in enumerate(records) if r.usage_missing],
+        records=records,
+    )
+
+
+def write_report(report: CostReport, folder: Path) -> Path:
+    """Writes the report as ``<run_id>.json`` in a folder, creating it.
+
+    Args:
+        report: The report.
+        folder: Destination folder.
+
+    Returns:
+        The file written.
+
+    Raises:
+        OSError: If the folder or the file cannot be written.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{report.run_id}.json"
+    path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    return path

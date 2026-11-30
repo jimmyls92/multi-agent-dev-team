@@ -40,14 +40,10 @@ def _verdict(state: ProjectState) -> tuple[int, str]:
         code 1 with ``RESULT: error — …`` for a fatal error or
         ``RESULT: unresolved — …`` naming the tasks not approved.
     """
-    if state.error:
-        return 1, f"RESULT: error — {state.error}"
-    if state.outcome == "success":
+    result, reason = state.verdict()  # DEC-218: the report says the same words
+    if result == "success":
         return 0, "RESULT: success"
-    if not state.tasks:
-        return 1, "RESULT: unresolved — no tasks were planned"
-    open_tasks = [task.task_id for task in state.tasks if task.status != "done"]
-    return 1, f"RESULT: unresolved — {', '.join(open_tasks)} not approved"
+    return 1, f"RESULT: {result} — {reason}"
 
 
 def _result_line(task: TaskState) -> str:

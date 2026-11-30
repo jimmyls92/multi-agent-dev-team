@@ -142,6 +142,17 @@ def _temporary_workspace(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _temporary_cost_reports(tmp_path, monkeypatch):
+    """Points the cost report of every test to ``tmp_path / "cost_reports"``.
+
+    Args:
+        tmp_path: Pytest's per-test temporary directory.
+        monkeypatch: Pytest's monkeypatch fixture.
+    """
+    monkeypatch.setenv("COST_REPORT_DIR", str(tmp_path / "cost_reports"))
+
+
+@pytest.fixture(autouse=True)
 def _fresh_coder_agent():
     """Clears the Coder's cached default agent before and after every test.
 

@@ -50,7 +50,6 @@ from agents.coder_agent import CoderRunContext, make_coder_node
 from agents.coder_reflection import make_reflect_node
 from agents.pm_agent import MAX_TASKS, make_pm_node
 from agents.qa_agent import Review, make_qa_node
-from orchestration.pricing import RatesError
 from orchestration.settings import LoopSettings, load_loop_settings
 from orchestration.state import ProjectState
 from orchestration.telemetry import RunTelemetry
@@ -291,7 +290,8 @@ def run(
     ``out_of_time``. The loop settings are read once, here, for the whole
     run, and the deadline is set from ``RUN_TIMEOUT`` (DEC-180, DEC-197,
     DEC-198). Each progress note is logged at INFO
-    when the step that wrote it ends (DEC-120).
+    when the step that wrote it ends (DEC-120). Whatever the way it ends,
+    the run writes its cost report (DEC-218).
 
     Args:
         requirement: The user's requirement.
@@ -308,15 +308,41 @@ def run(
     Raises:
         ValidationError: If the requirement is empty.
     """
+    telemetry = telemetry or RunTelemetry.start(os.environ)  # DEC-212, DEC-219
+    state = _run(requirement, pm_model, coder_model, qa_review, telemetry)
+    telemetry.close(state)  # DEC-218: every way of ending leaves its report
+    return state
+
+
+def _run(
+    requirement: str,
+    pm_model: BaseChatModel | None,
+    coder_model: BaseChatModel | None,
+    qa_review: Review | None,
+    telemetry: RunTelemetry,
+) -> ProjectState:
+    """Returns the final state of a run; ``run`` closes the telemetry after it.
+
+    Args:
+        requirement: The user's requirement.
+        pm_model: Chat model for the PM; None uses the configured one.
+        coder_model: Chat model for the Coder; None uses the configured one.
+        qa_review: Does the QA's work for one task; None uses ``run_qa``.
+        telemetry: The run's telemetry.
+
+    Returns:
+        The final state.
+
+    Raises:
+        ValidationError: If the requirement is empty.
+    """
     state = ProjectState(requirement=requirement)
     try:
         settings = load_loop_settings(os.environ)
     except ValueError as exc:
         return _failed(state, f"Settings: {exc}")
-    try:
-        telemetry = telemetry or RunTelemetry.start(os.environ)  # DEC-212, DEC-219
-    except RatesError as exc:
-        return _failed(state, f"Rates: {exc}")
+    if telemetry.rates_error:  # DEC-212: no model is invoked with invalid rates
+        return _failed(state, f"Rates: {telemetry.rates_error}")
     try:
         # DEC-114: read at call time, so the configured (or test) folders apply.
         archive = workspace.archive_workspace(tools.handlers.CODER_WORKSPACE_DIR, workspace.REPO_ROOT)

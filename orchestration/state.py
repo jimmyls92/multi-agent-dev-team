@@ -345,6 +345,24 @@ class ProjectState(BaseModel):
             return "success"
         return "unresolved"
 
+    def verdict(self) -> tuple[Literal["success", "unresolved", "error"], str]:
+        """Returns the run's result and why, the words ``main.py`` prints (DEC-218).
+
+        Returns:
+            ``("error", the error)`` for a fatal error; ``("success", "")``
+            when the QA approved every task; otherwise ``("unresolved",
+            reason)`` naming the tasks not approved, or saying no task was
+            planned.
+        """
+        if self.error:
+            return "error", self.error
+        if self.outcome == "success":
+            return "success", ""
+        if not self.tasks:
+            return "unresolved", "no tasks were planned"
+        open_tasks = [task.task_id for task in self.tasks if task.status != "done"]
+        return "unresolved", f"{', '.join(open_tasks)} not approved"
+
     def final_report(self) -> str:
         """Returns the report of every task not approved, empty on success (DEC-165, DEC-181).
 
