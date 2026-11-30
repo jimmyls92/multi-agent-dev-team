@@ -31,6 +31,8 @@ from mcp.client.stdio import stdio_client
 from mcp.shared.exceptions import McpError
 from pydantic import AnyUrl
 
+from orchestration.tracing import traced_tool
+
 from . import handlers
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -259,8 +261,10 @@ async def read_multiple_files(
     rejected: dict[str, str] = {}
     async with _open_session(workspace, errlog) as session:
         for filename in filenames:
-            result = await session.call_tool("read_file", {"path": filename})
-            text = result.content[0].text
+            with traced_tool("read_file", {"path": filename}) as call:  # DEC-217
+                result = await session.call_tool("read_file", {"path": filename})
+                text = result.content[0].text
+                call.output, call.error = text, bool(result.isError)
             if result.isError:
                 rejected[filename] = text.removeprefix("ERROR: ").removeprefix(f"{filename}: ")
             else:

@@ -475,10 +475,10 @@ one commit. Task status: todo | map | in progress | review | done
   Coder's and `reflect`'s here)
 - **Map:** approved 2026-11-30.
 
-### T3b — The QA's tools inside the trace · todo
+### T3b — The QA's tools inside the trace · review
 
 - **Covers:** AC-4.1-15, AC-4.1-29 (and the QA part of AC-4.1-13)
-- **Map:** to be written when the task starts.
+- **Map:** approved 2026-11-30.
 
 ### T4 — Structured run log and its task and run events · todo
 

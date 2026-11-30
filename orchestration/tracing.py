@@ -15,12 +15,16 @@ Typical usage example:
 
 import logging
 import uuid
-from collections.abc import MutableMapping
+from collections.abc import Iterator, MutableMapping
+from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any
 
 from langchain_core.runnables.config import var_child_runnable_config
 from langchain_core.tracers.base import BaseTracer
 from pydantic import BaseModel
+
+from orchestration.usage import count_tool
 
 logger = logging.getLogger(__name__)
 
@@ -127,3 +131,88 @@ def set_node_metadata(metadata: dict[str, Any]) -> None:
                 run.extra.setdefault("metadata", {}).update(metadata)
     except Exception as exc:
         logger.warning("Span metadata not set: %s: %s", type(exc).__name__, exc)
+
+
+@dataclass
+class ToolCall:
+    """What a traced tool call returned, filled in by the code that makes it.
+
+    Attributes:
+        output: The call's result, shown as the span's output.
+        error: Whether the call failed: an invalid argument, a timeout or a
+            failed read; not a pytest run that finished with failing tests.
+    """
+    output: Any = ""
+    error: bool = False
+
+
+@contextmanager
+def traced_tool(name: str, args: dict[str, Any]) -> Iterator[ToolCall]:
+    """Records one tool call as a span of the running node and counts it (DEC-217).
+
+    Used for the QA's tools (MCP reads and pytest), which are not LangChain
+    tools. The span is opened with the run's callback manager, so it hangs
+    from the node's span for any tracer, also from the QA's thread and event
+    loop. With no tracer the call is only counted, and a failure of the
+    tracing itself never reaches the caller (DEC-211).
+
+    Args:
+        name: Tool name, e.g. ``read_file``.
+        args: The call's arguments, shown as the span's input.
+
+    Yields:
+        The call's result holder: set ``output`` and, if it failed, ``error``.
+
+    Raises:
+        Exception: Whatever the body raises; the span ends as an error and
+            the call is counted as one.
+    """
+    call = ToolCall()
+    span = _open_tool_span(name, args)
+    try:
+        yield call
+    except BaseException as exc:
+        _close_tool_span(span, error=exc)
+        count_tool(name, error=True)
+        raise
+    _close_tool_span(span, output=call.output)
+    count_tool(name, error=call.error)
+
+
+def _open_tool_span(name: str, args: dict[str, Any]) -> Any:
+    """Opens a tool span under the running node; None when it cannot.
+
+    Args:
+        name: Tool name.
+        args: The call's arguments.
+
+    Returns:
+        The callback run manager of the span, or None.
+    """
+    try:
+        manager = (var_child_runnable_config.get() or {}).get("callbacks")
+        if manager is None:
+            return None
+        return manager.on_tool_start({"name": name}, str(args), name=name, inputs=args)
+    except Exception as exc:
+        logger.warning("Tool span not opened: %s: %s", type(exc).__name__, exc)
+        return None
+
+
+def _close_tool_span(span: Any, output: Any = None, error: BaseException | None = None) -> None:
+    """Closes a tool span with its output or its error; does nothing without a span.
+
+    Args:
+        span: What ``_open_tool_span`` returned.
+        output: The call's result.
+        error: The exception that ended the call.
+    """
+    if span is None:
+        return
+    try:
+        if error is not None:
+            span.on_tool_error(error)
+        else:
+            span.on_tool_end(output)
+    except Exception as exc:
+        logger.warning("Tool span not closed: %s: %s", type(exc).__name__, exc)

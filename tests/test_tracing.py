@@ -17,6 +17,7 @@ from langchain_core.tracers.schemas import Run
 from orchestration.cost_report import CostReport
 from orchestration.graph import run
 from orchestration.telemetry import RunTelemetry
+from orchestration.tracing import traced_tool
 from tests.coder_helpers import clean_evaluation, successful_task
 from tests.fakes import ScriptedChatModel, tool_call_reply
 from tests.test_cost_report import _read
@@ -245,3 +246,72 @@ def test_ac_4_1_24_closing_span_status(isolated_run, tmp_path, monkeypatch):
     qa = [meta(s) for s in failed.spans() if meta(s)["node"] == "qa"]
     assert [m.get("task_status") for m in qa[:2]] == [None, "failed"]
     assert qa[1]["closed_reason"] == final.tasks[0].closed_reason != ""
+
+
+def _agent_span_of(tracer: MemoryTracer, run: Run) -> Run | None:
+    """Returns the agent span a run descends from, if any.
+
+    Args:
+        tracer: The tracer that holds the run.
+        run: A finished run.
+
+    Returns:
+        The nearest ancestor that carries an ``agent_name``.
+    """
+    return next((s for s in tracer.spans() if tracer.descends_from(run, s)), None)
+
+
+@pytest.mark.timeout(120)
+def test_ac_4_1_13_qa_tool_calls(isolated_run, tmp_path):
+    tracer, _ = traced(_looping_run, isolated_run, tmp_path)
+
+    qa = [meta(s) for s in tracer.spans() if meta(s)["node"] == "qa"]
+    assert [m["tool_calls"] for m in qa] == [2, 2, 0]
+    assert [m.get("tool_calls_by_name") for m in qa] == [{"read_file": 1, "run_pytest": 1}] * 2 + [None]
+    assert all("tool_errors" not in m for m in qa)
+
+
+@pytest.mark.timeout(120)
+def test_ac_4_1_15_qa_not_orphaned(isolated_run, tmp_path):
+    tracer, telemetry = traced(_looping_run, isolated_run, tmp_path)
+
+    assert len(tracer.roots()) == 1
+    under_qa = [r for r in tracer.runs if r.run_type in ("llm", "tool") and (s := _agent_span_of(tracer, r)) and meta(s)["node"] == "qa"]
+    assert sum(r.run_type == "llm" for r in under_qa) == sum(r.node == "qa" for r in telemetry.recorder.records) > 0
+    assert sum(r.run_type == "tool" for r in under_qa) > 0
+    assert all(_agent_span_of(tracer, r) is not None for r in tracer.runs if r.run_type in ("llm", "tool"))
+
+
+@pytest.mark.timeout(120)
+def test_ac_4_1_29_qa_tool_spans(isolated_run, tmp_path):
+    tracer, _ = traced(_looping_run, isolated_run, tmp_path)
+
+    tools = [r for r in tracer.runs if r.run_type == "tool" and meta(_agent_span_of(tracer, r))["node"] == "qa"]
+    assert {r.name for r in tools} == {"read_file", "run_pytest"}
+    assert all(r.outputs and r.inputs for r in tools)
+    assert next(r for r in tools if r.name == "read_file").inputs["path"] == "linked_list.py"
+    assert "passed" in next(r for r in tools if r.name == "run_pytest").outputs["output"]
+    for span in (s for s in tracer.spans() if meta(s)["node"] == "qa"):
+        assert sum(tracer.descends_from(r, span) for r in tools) == meta(span)["tool_calls"]
+    assert len(tracer.roots()) == 1
+
+
+def test_ac_4_1_29_traced_tool_marks_errors_and_never_breaks(isolated_run):
+    from orchestration.usage import NodeStats, current_stats
+
+    stats = NodeStats()
+    token = current_stats.set(stats)
+    try:
+        with traced_tool("read_file", {"path": "a.py"}) as call:  # no tracer: only counts
+            call.output = "ERROR: a.py: missing"
+            call.error = True
+        with pytest.raises(ValueError):
+            with traced_tool("run_pytest", {"path": "t.py"}):
+                raise ValueError("boom")
+        with traced_tool("read_file", {"path": "b.py"}) as call:
+            call.output = "content"
+    finally:
+        current_stats.reset(token)
+
+    assert dict(stats.tools) == {"read_file": 2, "run_pytest": 1}
+    assert stats.tool_errors == 2

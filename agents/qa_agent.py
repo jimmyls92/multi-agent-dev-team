@@ -72,6 +72,7 @@ from orchestration.state import (
     TaskSpec,
     TaskState,
 )
+from orchestration.tracing import traced_tool
 from tools import code_executor, handlers
 from tools.code_executor import PytestResult, run_pytest
 from tools.mcp_client import read_multiple_files
@@ -1246,7 +1247,11 @@ def _test_task(
         # DEC-161: room for every test's own timeout, so one hang per test
         # never kills the run; the sandbox caps it at MAX_TIMEOUT.
         run_timeout = code_executor.EXEC_TIMEOUT + len(written.criteria) * settings.test_timeout
-        result = run_pytest(written.path, coder_dir, settings.test_timeout, run_timeout)
+        args = {"path": written.path.name, "test_timeout": settings.test_timeout, "timeout": run_timeout}
+        with traced_tool("run_pytest", args) as call:  # DEC-217
+            result = run_pytest(written.path, coder_dir, settings.test_timeout, run_timeout)
+            call.output = f"{result.status}: {result.passed} passed, {result.failed} failed\n{result.output}"
+            call.error = result.status in ("timed_out", "error")
         logger.info(
             "%s: pytest command (test timeout %ds, run timeout %ds, at most %ds): %s",
             task.task_id, settings.test_timeout, run_timeout, code_executor.MAX_TIMEOUT,
