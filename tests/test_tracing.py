@@ -1,16 +1,21 @@
 """Tests of the run's trace: one root, one span per node, with metadata (Lab 4.1, T3).
 
-Covers spec `lab_4_1_tracing` AC-4.1-10 .. AC-4.1-14, AC-4.1-16 and AC-4.1-24
+Covers spec `lab_4_1_tracing` AC-4.1-10 .. AC-4.1-14, AC-4.1-16, AC-4.1-22, AC-4.1-23 and AC-4.1-24
 (DEC-207, DEC-208, DEC-213, DEC-215, DEC-219). An in-memory tracer, a
 LangChain callback handed to the graph, records every run the way LangSmith
 would receive it (id, parent id, name, metadata), so no network is used. The
 runs use fake models and, for the first task, the real QA.
 """
 
+import os
+import time
 import uuid
 from collections import Counter
+from pathlib import Path
 
 import pytest
+from dotenv import dotenv_values
+from langsmith import Client
 from langchain_core.tracers.base import BaseTracer
 from langchain_core.tracers.schemas import Run
 
@@ -315,3 +320,79 @@ def test_ac_4_1_29_traced_tool_marks_errors_and_never_breaks(isolated_run):
 
     assert dict(stats.tools) == {"read_file": 2, "run_pytest": 1}
     assert stats.tool_errors == 2
+
+
+ENV_EXAMPLE = Path(__file__).resolve().parent.parent / ".env.example"
+REAL_LANGSMITH_KEY = r"lsv2_(pt|sk)_[0-9a-f]{32}"
+BST_REQUIREMENT = (
+    "Implement a Python module that contains a binary search tree class with insert, "
+    "search and in-order traversal methods. All methods must be covered by tests."
+)
+
+
+def test_ac_4_1_22_env_example():
+    import re
+
+    values = dotenv_values(ENV_EXAMPLE)
+
+    for name in (
+        "LANGSMITH_TRACING", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "LANGSMITH_ENDPOINT",
+        "RATES_FILE", "COST_REPORT_DIR", "RUN_LOG_DIR",
+    ):
+        assert values.get(name), f"{name} is missing or empty in .env.example"
+    assert not re.search(REAL_LANGSMITH_KEY, values["LANGSMITH_API_KEY"])
+    assert "your" in values["LANGSMITH_API_KEY"].lower()
+    assert values["LANGSMITH_ENDPOINT"].startswith("https://")
+
+
+def _wait_for_trace(client: Client, project: str, run_id: str, timeout: float = 180.0) -> list:
+    """Returns the runs of a trace once LangSmith has all of them, polling until then.
+
+    LangSmith receives the spans in the background, so the trace is complete
+    when its root has ended and the number of runs stops growing.
+
+    Args:
+        client: LangSmith client.
+        project: Project the run was sent to.
+        run_id: Id of the run, which is the id of the root trace.
+        timeout: Seconds to wait.
+
+    Returns:
+        Every run of the trace.
+    """
+    deadline = time.monotonic() + timeout
+    previous, runs = -1, []
+    while time.monotonic() < deadline:
+        runs = list(client.list_runs(project_name=project, trace_id=run_id))
+        root = next((r for r in runs if r.parent_run_id is None), None)
+        if root is not None and root.end_time is not None and len(runs) == previous:
+            return runs
+        previous = len(runs)
+        time.sleep(10)
+    return runs
+
+
+@pytest.mark.llm
+@pytest.mark.timeout(2400)
+def test_ac_4_1_23_live_single_trace(isolated_run, tmp_path, monkeypatch):
+    if not os.getenv("LANGSMITH_API_KEY"):
+        pytest.fail("this test needs LANGSMITH_API_KEY in the environment or .env")
+    project = os.getenv("LANGSMITH_PROJECT") or "multi-agent-dev-team"
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setenv("LANGSMITH_PROJECT", project)
+    monkeypatch.setenv("QA_WORKSPACE_DIR", str(tmp_path / "workspace_qa"))
+
+    final = run(BST_REQUIREMENT)
+
+    report = _read(tmp_path / "cost_reports")
+    print(f"\nrun_id={report.run_id} project={project} outcome={final.outcome}")
+    runs = _wait_for_trace(Client(), project, report.run_id)
+    roots = [r for r in runs if r.parent_run_id is None]
+    assert len(roots) == 1 and str(roots[0].id) == report.run_id
+    spans = [r for r in runs if "agent_name" in ((r.extra or {}).get("metadata") or {})]
+    assert {(r.extra["metadata"]["agent_name"]) for r in spans} == AGENTS
+    for span in spans:
+        meta = span.extra["metadata"]
+        for field in ("agent_name", "token_count", "tool_calls", "duration_ms"):
+            assert meta.get(field) is not None, (span.name, field)
+    assert sum(r.extra["metadata"]["token_count"] for r in spans) == report.total.total_tokens

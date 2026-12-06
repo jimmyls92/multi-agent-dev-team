@@ -1,0 +1,1482 @@
+{
+  "run_id": "a79022a5-5f98-4ef4-b1c2-93c8741c5b85",
+  "project": "multi-agent-dev-team",
+  "runs": [
+    {
+      "id": "01a24b62-499e-7078-8829-9d5053ad456a",
+      "parent_run_id": "01a24b62-31a0-7633-8a63-bb2e15a44983",
+      "name": "route_after_qa",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:22.302199+00:00",
+      "end": "2026-12-06T12:44:22.302598+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-48c4-73b6-b1a4-963b38522454",
+      "parent_run_id": "01a24b62-31a0-7633-8a63-bb2e15a44983",
+      "name": "run_pytest",
+      "run_type": "tool",
+      "start": "2026-12-06T12:44:22.084604+00:00",
+      "end": "2026-12-06T12:44:22.300360+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-48c2-758b-9ecd-7f8d201de0ec",
+      "parent_run_id": "01a24b62-33d3-7379-8a97-68307651d168",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:22.082680+00:00",
+      "end": "2026-12-06T12:44:22.083113+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-33d6-7451-9df3-ca99a8b651d3",
+      "parent_run_id": "01a24b62-33d5-7358-b369-87183b6d7df7",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:44:16.726533+00:00",
+      "end": "2026-12-06T12:44:22.076384+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-33d5-7358-b369-87183b6d7df7",
+      "parent_run_id": "01a24b62-33d3-7379-8a97-68307651d168",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:16.725946+00:00",
+      "end": "2026-12-06T12:44:22.082052+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-33d5-7358-b369-87177f65546e",
+      "parent_run_id": "01a24b62-33d3-7379-8a97-68307651d168",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:16.725076+00:00",
+      "end": "2026-12-06T12:44:16.725575+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-33d3-7379-8a97-68307651d168",
+      "parent_run_id": "01a24b62-31a0-7633-8a63-bb2e15a44983",
+      "name": "LangGraph",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:16.723986+00:00",
+      "end": "2026-12-06T12:44:22.083417+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-337d-715e-b4f6-4785fb3395a6",
+      "parent_run_id": "01a24b62-31a0-7633-8a63-bb2e15a44983",
+      "name": "read_file",
+      "run_type": "tool",
+      "start": "2026-12-06T12:44:16.637836+00:00",
+      "end": "2026-12-06T12:44:16.639710+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-3379-7524-95f6-366947c0ec36",
+      "parent_run_id": "01a24b62-31a0-7633-8a63-bb2e15a44983",
+      "name": "read_file",
+      "run_type": "tool",
+      "start": "2026-12-06T12:44:16.633337+00:00",
+      "end": "2026-12-06T12:44:16.637660+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-31a0-7633-8a63-bb2e15a44983",
+      "parent_run_id": "a79022a5-5f98-4ef4-b1c2-93c8741c5b85",
+      "name": "qa",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:16.160429+00:00",
+      "end": "2026-12-06T12:44:22.302808+00:00",
+      "status": "success",
+      "metadata": {
+        "agent_name": "qa",
+        "node": "qa",
+        "task_id": "task_2",
+        "review_n": 1,
+        "token_count": 3470,
+        "tool_calls": 3,
+        "duration_ms": 6141.184906009585,
+        "task_status": "done"
+      }
+    },
+    {
+      "id": "01a24b62-319f-7586-80ec-86ac49da373e",
+      "parent_run_id": "01a24b62-14ec-7711-ba0f-df32d1b43848",
+      "name": "route_after_reflect",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:16.159540+00:00",
+      "end": "2026-12-06T12:44:16.159855+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-319d-7435-bc55-94ddb3ec7107",
+      "parent_run_id": "01a24b62-14f2-712a-85cf-b6d61fd0a2f9",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:16.157871+00:00",
+      "end": "2026-12-06T12:44:16.158246+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-14f6-75d4-89b3-4fce2c12ab90",
+      "parent_run_id": "01a24b62-14f4-7251-9820-339acee6d2e3",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:44:08.822951+00:00",
+      "end": "2026-12-06T12:44:16.156686+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-14f4-7251-9820-339acee6d2e3",
+      "parent_run_id": "01a24b62-14f2-712a-85cf-b6d61fd0a2f9",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:08.820532+00:00",
+      "end": "2026-12-06T12:44:16.157312+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-14f3-72c7-935c-dac3d18b3501",
+      "parent_run_id": "01a24b62-14f2-712a-85cf-b6d61fd0a2f9",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:08.819840+00:00",
+      "end": "2026-12-06T12:44:08.820152+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-14f2-712a-85cf-b6d61fd0a2f9",
+      "parent_run_id": "01a24b62-14ec-7711-ba0f-df32d1b43848",
+      "name": "LangGraph",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:08.818858+00:00",
+      "end": "2026-12-06T12:44:16.158495+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-14ec-7711-ba0f-df32d1b43848",
+      "parent_run_id": "a79022a5-5f98-4ef4-b1c2-93c8741c5b85",
+      "name": "reflect",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:08.812749+00:00",
+      "end": "2026-12-06T12:44:16.160036+00:00",
+      "status": "success",
+      "metadata": {
+        "agent_name": "coder",
+        "node": "reflect",
+        "task_id": "task_2",
+        "review_n": 1,
+        "token_count": 5402,
+        "tool_calls": 0,
+        "duration_ms": 7346.282989019528
+      }
+    },
+    {
+      "id": "01a24b62-14eb-75b5-81cf-8c186181e234",
+      "parent_run_id": "01a24b62-05c2-71a3-aae8-29ce66a3e542",
+      "name": "route_after_pass",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:08.811762+00:00",
+      "end": "2026-12-06T12:44:08.812116+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-14e2-77e2-8b30-819592900935",
+      "parent_run_id": "01a24b62-0a17-72ed-bf6d-77e48ef87d11",
+      "name": "require_tool_call.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:08.802603+00:00",
+      "end": "2026-12-06T12:44:08.802919+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-14e1-73d2-bf70-2a3982815e3a",
+      "parent_run_id": "01a24b62-0a17-72ed-bf6d-77e48ef87d11",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:08.801949+00:00",
+      "end": "2026-12-06T12:44:08.802264+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0f2a-7489-975d-371d80b72cc1",
+      "parent_run_id": "01a24b62-0f25-72cf-9d8e-79e219fc9901",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:44:07.338296+00:00",
+      "end": "2026-12-06T12:44:08.800739+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0f25-72cf-9d8e-79e219fc9901",
+      "parent_run_id": "01a24b62-0f25-7253-97d0-0fddb6cbd709",
+      "name": "inject_context.wrap_model_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:07.333796+00:00",
+      "end": "2026-12-06T12:44:08.801209+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0f25-7253-97d0-0fddb6cbd709",
+      "parent_run_id": "01a24b62-0a17-72ed-bf6d-77e48ef87d11",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:07.333325+00:00",
+      "end": "2026-12-06T12:44:08.801442+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0f24-71a1-94a1-db109d39aa12",
+      "parent_run_id": "01a24b62-0a17-72ed-bf6d-77e48ef87d11",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:07.332566+00:00",
+      "end": "2026-12-06T12:44:07.332973+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0ee1-7157-8d7f-47978ccf54d4",
+      "parent_run_id": "01a24b62-0ee0-7ffd-9508-51ea13a667f4",
+      "name": "exec_python",
+      "run_type": "tool",
+      "start": "2026-12-06T12:44:07.265599+00:00",
+      "end": "2026-12-06T12:44:07.331257+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0ee0-7ffd-9508-51ea13a667f4",
+      "parent_run_id": "01a24b62-0ee0-71e9-82c6-f871bb759eb0",
+      "name": "validate_tool_call.wrap_tool_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:07.264929+00:00",
+      "end": "2026-12-06T12:44:07.331516+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0ee0-71e9-82c6-f871bb759eb0",
+      "parent_run_id": "01a24b62-0a17-72ed-bf6d-77e48ef87d11",
+      "name": "tools",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:07.264046+00:00",
+      "end": "2026-12-06T12:44:07.332135+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0edf-7456-bc49-3371aa2b0fb0",
+      "parent_run_id": "01a24b62-0a17-72ed-bf6d-77e48ef87d11",
+      "name": "require_tool_call.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:07.263416+00:00",
+      "end": "2026-12-06T12:44:07.263738+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0ede-703b-83e7-7eb6c7f04ba0",
+      "parent_run_id": "01a24b62-0a17-72ed-bf6d-77e48ef87d11",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:07.262810+00:00",
+      "end": "2026-12-06T12:44:07.263099+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0a1d-7157-88c9-228208ddf23f",
+      "parent_run_id": "01a24b62-0a19-7565-904c-f09844a4a0cc",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:44:06.045912+00:00",
+      "end": "2026-12-06T12:44:07.261757+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0a19-7565-904c-f09844a4a0cc",
+      "parent_run_id": "01a24b62-0a19-73e9-b7fb-3edcda79d846",
+      "name": "inject_context.wrap_model_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:06.041428+00:00",
+      "end": "2026-12-06T12:44:07.262129+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0a19-73e9-b7fb-3edcda79d846",
+      "parent_run_id": "01a24b62-0a17-72ed-bf6d-77e48ef87d11",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:06.041035+00:00",
+      "end": "2026-12-06T12:44:07.262372+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0a18-74ed-89ee-062a95b6fd18",
+      "parent_run_id": "01a24b62-0a17-72ed-bf6d-77e48ef87d11",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:06.040424+00:00",
+      "end": "2026-12-06T12:44:06.040691+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0a17-72ed-bf6d-77e48ef87d11",
+      "parent_run_id": "01a24b62-05c2-71a3-aae8-29ce66a3e542",
+      "name": "LangGraph",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:06.039649+00:00",
+      "end": "2026-12-06T12:44:08.803154+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0a16-720e-ab4c-74ec1e613575",
+      "parent_run_id": "01a24b62-05cf-77f4-98da-27e634f7fbeb",
+      "name": "PydanticToolsParser",
+      "run_type": "parser",
+      "start": "2026-12-06T12:44:06.038959+00:00",
+      "end": "2026-12-06T12:44:06.039256+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-0a16-720e-ab4c-74eb85cc85c3",
+      "parent_run_id": "01a24b62-05cf-77f4-98da-27e634f7fbeb",
+      "name": "_check_refusal",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:06.038435+00:00",
+      "end": "2026-12-06T12:44:06.038662+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-05d0-777c-805c-038873b61463",
+      "parent_run_id": "01a24b62-05cf-77f4-98da-27e634f7fbeb",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:44:04.944342+00:00",
+      "end": "2026-12-06T12:44:06.037905+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-05cf-77f4-98da-27e634f7fbeb",
+      "parent_run_id": "01a24b62-05c2-71a3-aae8-29ce66a3e542",
+      "name": "RunnableSequence",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:04.943291+00:00",
+      "end": "2026-12-06T12:44:06.039377+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-05c2-71a3-aae8-29ce66a3e542",
+      "parent_run_id": "a79022a5-5f98-4ef4-b1c2-93c8741c5b85",
+      "name": "coder",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:04.930710+00:00",
+      "end": "2026-12-06T12:44:08.812323+00:00",
+      "status": "success",
+      "metadata": {
+        "agent_name": "coder",
+        "node": "coder",
+        "task_id": "task_2",
+        "review_n": 1,
+        "token_count": 17152,
+        "tool_calls": 1,
+        "duration_ms": 3880.4594409884885
+      }
+    },
+    {
+      "id": "01a24b62-05c1-7738-8444-a85eadf8ad4d",
+      "parent_run_id": "01a24b61-f196-72dc-8032-5f0061f6893e",
+      "name": "route_after_qa",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:04.929630+00:00",
+      "end": "2026-12-06T12:44:04.930023+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-04e7-77a1-aed7-31dd3b0f9ce5",
+      "parent_run_id": "01a24b61-f196-72dc-8032-5f0061f6893e",
+      "name": "run_pytest",
+      "run_type": "tool",
+      "start": "2026-12-06T12:44:04.711829+00:00",
+      "end": "2026-12-06T12:44:04.927854+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b62-04e6-70f5-9846-6167f458aeb8",
+      "parent_run_id": "01a24b61-f3e2-72fb-9088-8db443df6ae2",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:04.710198+00:00",
+      "end": "2026-12-06T12:44:04.710573+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-f3e4-7441-bcab-b5e0c36cf031",
+      "parent_run_id": "01a24b61-f3e4-7441-bcab-b5df6172cfe5",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:44:00.356870+00:00",
+      "end": "2026-12-06T12:44:04.706837+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-f3e4-7441-bcab-b5df6172cfe5",
+      "parent_run_id": "01a24b61-f3e2-72fb-9088-8db443df6ae2",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:00.356015+00:00",
+      "end": "2026-12-06T12:44:04.709619+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-f3e3-7325-8885-6949da516e01",
+      "parent_run_id": "01a24b61-f3e2-72fb-9088-8db443df6ae2",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:00.355292+00:00",
+      "end": "2026-12-06T12:44:00.355647+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-f3e2-72fb-9088-8db443df6ae2",
+      "parent_run_id": "01a24b61-f196-72dc-8032-5f0061f6893e",
+      "name": "LangGraph",
+      "run_type": "chain",
+      "start": "2026-12-06T12:44:00.354194+00:00",
+      "end": "2026-12-06T12:44:04.710877+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-f388-73d9-8acd-5fa4cbfde1d6",
+      "parent_run_id": "01a24b61-f196-72dc-8032-5f0061f6893e",
+      "name": "read_file",
+      "run_type": "tool",
+      "start": "2026-12-06T12:44:00.264452+00:00",
+      "end": "2026-12-06T12:44:00.269052+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-f196-72dc-8032-5f0061f6893e",
+      "parent_run_id": "a79022a5-5f98-4ef4-b1c2-93c8741c5b85",
+      "name": "qa",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:59.766250+00:00",
+      "end": "2026-12-06T12:44:04.930220+00:00",
+      "status": "success",
+      "metadata": {
+        "agent_name": "qa",
+        "node": "qa",
+        "task_id": "task_1",
+        "review_n": 1,
+        "token_count": 3241,
+        "tool_calls": 2,
+        "duration_ms": 5162.810604961123,
+        "task_status": "done"
+      }
+    },
+    {
+      "id": "01a24b61-f195-73c5-b8f3-d6a700f41d49",
+      "parent_run_id": "01a24b61-85c9-73b6-8e1a-26e45ab61b7f",
+      "name": "route_after_reflect",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:59.765400+00:00",
+      "end": "2026-12-06T12:43:59.765686+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-f193-77c9-9ecb-2221667a9ad2",
+      "parent_run_id": "01a24b61-cd0a-77aa-a5ba-1b43c77691c6",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:59.763501+00:00",
+      "end": "2026-12-06T12:43:59.763880+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-cd0e-7141-98b8-3a7c422d844b",
+      "parent_run_id": "01a24b61-cd0c-7654-bdf7-3c382e453e1b",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:43:50.414099+00:00",
+      "end": "2026-12-06T12:43:59.762339+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-cd0c-7654-bdf7-3c382e453e1b",
+      "parent_run_id": "01a24b61-cd0a-77aa-a5ba-1b43c77691c6",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:50.412204+00:00",
+      "end": "2026-12-06T12:43:59.762944+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-cd0b-7268-ba02-a90bf8cf2bdc",
+      "parent_run_id": "01a24b61-cd0a-77aa-a5ba-1b43c77691c6",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:50.411601+00:00",
+      "end": "2026-12-06T12:43:50.411884+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-cd0a-77aa-a5ba-1b43c77691c6",
+      "parent_run_id": "01a24b61-85c9-73b6-8e1a-26e45ab61b7f",
+      "name": "LangGraph",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:50.410746+00:00",
+      "end": "2026-12-06T12:43:59.764141+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-ccfd-7312-b284-d4536a5a25a8",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "require_tool_call.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:50.397372+00:00",
+      "end": "2026-12-06T12:43:50.397726+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-ccfc-76cc-ad2a-e5a53a1a5d4c",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:50.396639+00:00",
+      "end": "2026-12-06T12:43:50.397016+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c7a0-7472-819a-64b6fc92cb61",
+      "parent_run_id": "01a24b61-c79b-7ac5-9306-06bc412a3fa2",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:43:49.024546+00:00",
+      "end": "2026-12-06T12:43:50.395439+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c79b-7ac5-9306-06bc412a3fa2",
+      "parent_run_id": "01a24b61-c79b-72f7-a4b6-98fd2dc816a4",
+      "name": "inject_context.wrap_model_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:49.019899+00:00",
+      "end": "2026-12-06T12:43:50.395882+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c79b-72f7-a4b6-98fd2dc816a4",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:49.019231+00:00",
+      "end": "2026-12-06T12:43:50.396122+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c79a-77ae-bf71-496e68ee3f2a",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:49.018107+00:00",
+      "end": "2026-12-06T12:43:49.018742+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c755-7153-8a37-163acd4970ed",
+      "parent_run_id": "01a24b61-c754-7482-8bd7-2e00a7653d4e",
+      "name": "exec_python",
+      "run_type": "tool",
+      "start": "2026-12-06T12:43:48.949996+00:00",
+      "end": "2026-12-06T12:43:49.016024+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c754-7482-8bd7-2e00a7653d4e",
+      "parent_run_id": "01a24b61-c753-7233-9e9c-64a7bfbc913a",
+      "name": "validate_tool_call.wrap_tool_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:48.948856+00:00",
+      "end": "2026-12-06T12:43:49.016460+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c753-7233-9e9c-64a7bfbc913a",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "tools",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:48.947738+00:00",
+      "end": "2026-12-06T12:43:49.017358+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c752-767f-b9c5-b112ba470535",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "require_tool_call.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:48.946815+00:00",
+      "end": "2026-12-06T12:43:48.947286+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c751-7460-b682-74fe2123b213",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:48.945905+00:00",
+      "end": "2026-12-06T12:43:48.946329+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c3b3-71f3-bc5b-84e25e212d84",
+      "parent_run_id": "01a24b61-c3af-7756-94a0-39d3c859d7ca",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:43:48.019726+00:00",
+      "end": "2026-12-06T12:43:48.944450+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c3af-7756-94a0-39d3c859d7ca",
+      "parent_run_id": "01a24b61-c3af-7345-ac01-86874469a2b3",
+      "name": "inject_context.wrap_model_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:48.015559+00:00",
+      "end": "2026-12-06T12:43:48.944943+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c3af-7345-ac01-86874469a2b3",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:48.015171+00:00",
+      "end": "2026-12-06T12:43:48.945246+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c3ae-773f-8985-460e99ae6ee3",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:48.014557+00:00",
+      "end": "2026-12-06T12:43:48.014893+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c3ac-70b8-974a-4652afb27056",
+      "parent_run_id": "01a24b61-c3ab-7743-a1b5-c8e187474828",
+      "name": "write_file",
+      "run_type": "tool",
+      "start": "2026-12-06T12:43:48.012553+00:00",
+      "end": "2026-12-06T12:43:48.013496+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c3ab-7743-a1b5-c8e187474828",
+      "parent_run_id": "01a24b61-c3aa-7369-a7a8-b6ed4fd18355",
+      "name": "validate_tool_call.wrap_tool_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:48.011756+00:00",
+      "end": "2026-12-06T12:43:48.013649+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c3aa-7369-a7a8-b6ed4fd18355",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "tools",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:48.010870+00:00",
+      "end": "2026-12-06T12:43:48.014197+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c3aa-7369-a7a8-b6ec63194b3c",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "require_tool_call.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:48.010239+00:00",
+      "end": "2026-12-06T12:43:48.010561+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-c3a9-74fb-bb16-ed376056ea22",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:48.009621+00:00",
+      "end": "2026-12-06T12:43:48.009920+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-b804-7619-9e29-1e8065e95a03",
+      "parent_run_id": "01a24b61-b800-75ed-8cdb-a46f084f25ca",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:43:45.028682+00:00",
+      "end": "2026-12-06T12:43:48.008515+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-b800-75ed-8cdb-a46f084f25ca",
+      "parent_run_id": "01a24b61-b800-72a8-b2a2-a6f40f33a59f",
+      "name": "inject_context.wrap_model_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:45.024513+00:00",
+      "end": "2026-12-06T12:43:48.008878+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-b800-72a8-b2a2-a6f40f33a59f",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:45.024050+00:00",
+      "end": "2026-12-06T12:43:48.009179+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-b7ff-7198-a2d6-37948486c90f",
+      "parent_run_id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:45.023470+00:00",
+      "end": "2026-12-06T12:43:45.023762+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-b7fe-7369-b34e-76a68729f823",
+      "parent_run_id": "01a24b61-85c9-73b6-8e1a-26e45ab61b7f",
+      "name": "LangGraph",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:45.022641+00:00",
+      "end": "2026-12-06T12:43:50.397972+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-b7fd-775d-9775-6a1430ca561c",
+      "parent_run_id": "01a24b61-b412-76c9-ae7d-e23b93053c71",
+      "name": "PydanticToolsParser",
+      "run_type": "parser",
+      "start": "2026-12-06T12:43:45.021945+00:00",
+      "end": "2026-12-06T12:43:45.022223+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-b7fd-775d-9775-6a13471aec74",
+      "parent_run_id": "01a24b61-b412-76c9-ae7d-e23b93053c71",
+      "name": "_check_refusal",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:45.021440+00:00",
+      "end": "2026-12-06T12:43:45.021672+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-b412-76c9-ae7d-e23cb0cb3017",
+      "parent_run_id": "01a24b61-b412-76c9-ae7d-e23b93053c71",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:43:44.018903+00:00",
+      "end": "2026-12-06T12:43:45.020891+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-b412-76c9-ae7d-e23b93053c71",
+      "parent_run_id": "01a24b61-85c9-73b6-8e1a-26e45ab61b7f",
+      "name": "RunnableSequence",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:44.018137+00:00",
+      "end": "2026-12-06T12:43:45.022345+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-b405-7418-a087-0f668b22d10d",
+      "parent_run_id": "01a24b61-85ce-705d-a9ef-a5cdc6d59db8",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:44.005205+00:00",
+      "end": "2026-12-06T12:43:44.005627+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-85d2-76eb-9288-8bea82fe1c07",
+      "parent_run_id": "01a24b61-85d0-7580-bbdf-eb1fb9d26e5b",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:43:32.178537+00:00",
+      "end": "2026-12-06T12:43:44.003680+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-85d0-7580-bbdf-eb1fb9d26e5b",
+      "parent_run_id": "01a24b61-85ce-705d-a9ef-a5cdc6d59db8",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:32.176563+00:00",
+      "end": "2026-12-06T12:43:44.004442+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-85cf-7795-85af-e4837b48e9ac",
+      "parent_run_id": "01a24b61-85ce-705d-a9ef-a5cdc6d59db8",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:32.175880+00:00",
+      "end": "2026-12-06T12:43:32.176201+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-85ce-705d-a9ef-a5cdc6d59db8",
+      "parent_run_id": "01a24b61-85c9-73b6-8e1a-26e45ab61b7f",
+      "name": "LangGraph",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:32.174989+00:00",
+      "end": "2026-12-06T12:43:44.005910+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-85c9-73b6-8e1a-26e45ab61b7f",
+      "parent_run_id": "a79022a5-5f98-4ef4-b1c2-93c8741c5b85",
+      "name": "reflect",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:32.169555+00:00",
+      "end": "2026-12-06T12:43:59.765843+00:00",
+      "status": "success",
+      "metadata": {
+        "agent_name": "coder",
+        "node": "reflect",
+        "task_id": "task_1",
+        "review_n": 1,
+        "token_count": 29866,
+        "tool_calls": 2,
+        "duration_ms": 27595.206074009184
+      }
+    },
+    {
+      "id": "01a24b61-85c8-774b-afa9-ef26531a0e9e",
+      "parent_run_id": "01a24b61-63e6-76c5-aa99-779c4f243856",
+      "name": "route_after_pass",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:32.168354+00:00",
+      "end": "2026-12-06T12:43:32.168804+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-85be-7072-95ff-6710ff5d5baf",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "require_tool_call.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:32.158489+00:00",
+      "end": "2026-12-06T12:43:32.158881+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-85bd-7209-a104-60d1f74d83ae",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:32.157690+00:00",
+      "end": "2026-12-06T12:43:32.158078+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-8020-7780-b2f5-b0b5d034c9ab",
+      "parent_run_id": "01a24b61-801b-7503-8417-498d27bd35d2",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:43:30.720869+00:00",
+      "end": "2026-12-06T12:43:32.156317+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-801b-7503-8417-498d27bd35d2",
+      "parent_run_id": "01a24b61-801a-75fe-ab1e-e9541943aeb8",
+      "name": "inject_context.wrap_model_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:30.715357+00:00",
+      "end": "2026-12-06T12:43:32.156782+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-801a-75fe-ab1e-e9541943aeb8",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:30.714701+00:00",
+      "end": "2026-12-06T12:43:32.157092+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-8019-774f-bfae-9155593e819f",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:30.713684+00:00",
+      "end": "2026-12-06T12:43:30.714237+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7fd5-721c-9889-bdc69bdfcfb1",
+      "parent_run_id": "01a24b61-7fd3-7f6d-b93d-6bbb4d7fb293",
+      "name": "exec_python",
+      "run_type": "tool",
+      "start": "2026-12-06T12:43:30.645165+00:00",
+      "end": "2026-12-06T12:43:30.711417+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7fd3-7f6d-b93d-6bbb4d7fb293",
+      "parent_run_id": "01a24b61-7fd2-72e9-8958-6334dc890c4b",
+      "name": "validate_tool_call.wrap_tool_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:30.643784+00:00",
+      "end": "2026-12-06T12:43:30.711868+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7fd2-72e9-8958-6334dc890c4b",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "tools",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:30.642598+00:00",
+      "end": "2026-12-06T12:43:30.712973+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7fd1-715e-9fcb-af473860757e",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "require_tool_call.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:30.641760+00:00",
+      "end": "2026-12-06T12:43:30.642190+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7fd0-7542-956a-a477d6750d62",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:30.640968+00:00",
+      "end": "2026-12-06T12:43:30.641343+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7c8b-738a-a234-854a024c7cf3",
+      "parent_run_id": "01a24b61-7c87-719f-a6e6-b72411da5bf8",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:43:29.803942+00:00",
+      "end": "2026-12-06T12:43:30.639453+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7c87-719f-a6e6-b72411da5bf8",
+      "parent_run_id": "01a24b61-7c87-7245-a530-a90d80925de1",
+      "name": "inject_context.wrap_model_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:29.799963+00:00",
+      "end": "2026-12-06T12:43:30.639888+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7c87-7245-a530-a90d80925de1",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:29.799556+00:00",
+      "end": "2026-12-06T12:43:30.640330+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7c86-763f-b3f9-62dedeed3692",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:29.798988+00:00",
+      "end": "2026-12-06T12:43:29.799272+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7c85-7503-aa9c-91494e66928b",
+      "parent_run_id": "01a24b61-7c84-7b1d-ad36-4007f9b6b2c5",
+      "name": "write_file",
+      "run_type": "tool",
+      "start": "2026-12-06T12:43:29.797412+00:00",
+      "end": "2026-12-06T12:43:29.798007+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7c84-7b1d-ad36-4007f9b6b2c5",
+      "parent_run_id": "01a24b61-7c83-723c-b7b5-51553a7778ed",
+      "name": "validate_tool_call.wrap_tool_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:29.796677+00:00",
+      "end": "2026-12-06T12:43:29.798130+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7c83-723c-b7b5-51553a7778ed",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "tools",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:29.795776+00:00",
+      "end": "2026-12-06T12:43:29.798662+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7c83-723c-b7b5-5154e818f9fd",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "require_tool_call.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:29.795105+00:00",
+      "end": "2026-12-06T12:43:29.795425+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-7c82-76fe-84ec-3fa3f7300713",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:29.794481+00:00",
+      "end": "2026-12-06T12:43:29.794781+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-72a6-70c9-88d5-3fe12010cea0",
+      "parent_run_id": "01a24b61-72a2-7543-82ff-0671cff55dc8",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:43:27.270872+00:00",
+      "end": "2026-12-06T12:43:29.793433+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-72a2-7543-82ff-0671cff55dc8",
+      "parent_run_id": "01a24b61-72a2-73e7-ae4b-96aeb33ccbc2",
+      "name": "inject_context.wrap_model_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:27.266940+00:00",
+      "end": "2026-12-06T12:43:29.793786+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-72a2-73e7-ae4b-96aeb33ccbc2",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:27.266524+00:00",
+      "end": "2026-12-06T12:43:29.794014+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-72a1-74c6-b420-327a55f6d605",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:27.265955+00:00",
+      "end": "2026-12-06T12:43:27.266240+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-72a0-77e7-bfa1-c66cc73de288",
+      "parent_run_id": "01a24b61-729f-7faf-89eb-3cf3aeb03a42",
+      "name": "write_file",
+      "run_type": "tool",
+      "start": "2026-12-06T12:43:27.264189+00:00",
+      "end": "2026-12-06T12:43:27.264879+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-729f-7faf-89eb-3cf3aeb03a42",
+      "parent_run_id": "01a24b61-729e-7757-b135-fd35cf199f9c",
+      "name": "validate_tool_call.wrap_tool_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:27.263450+00:00",
+      "end": "2026-12-06T12:43:27.265084+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-729e-7757-b135-fd35cf199f9c",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "tools",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:27.262371+00:00",
+      "end": "2026-12-06T12:43:27.265621+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-729d-7259-a4bb-07c406f9ecce",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "require_tool_call.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:27.261750+00:00",
+      "end": "2026-12-06T12:43:27.262073+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-729d-7259-a4bb-07c30dc45e16",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:27.261082+00:00",
+      "end": "2026-12-06T12:43:27.261393+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-68c2-76b0-a751-cddb88b9ec46",
+      "parent_run_id": "01a24b61-68bd-7a79-9307-426b102465ad",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:43:24.738199+00:00",
+      "end": "2026-12-06T12:43:27.259881+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-68bd-7a79-9307-426b102465ad",
+      "parent_run_id": "01a24b61-68b7-7184-9fe8-17c3e24e31ea",
+      "name": "inject_context.wrap_model_call",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:24.733995+00:00",
+      "end": "2026-12-06T12:43:27.260235+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-68b7-7184-9fe8-17c3e24e31ea",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:24.727052+00:00",
+      "end": "2026-12-06T12:43:27.260474+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-68b6-7295-bfc6-025efe9939a7",
+      "parent_run_id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:24.726319+00:00",
+      "end": "2026-12-06T12:43:24.726625+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-68b5-7310-95e2-ce1367a7878e",
+      "parent_run_id": "01a24b61-63e6-76c5-aa99-779c4f243856",
+      "name": "LangGraph",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:24.725394+00:00",
+      "end": "2026-12-06T12:43:32.159169+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-68af-7297-b3eb-2429f0e1e237",
+      "parent_run_id": "01a24b61-63fa-721f-9b09-8cca87bd6a87",
+      "name": "PydanticToolsParser",
+      "run_type": "parser",
+      "start": "2026-12-06T12:43:24.719421+00:00",
+      "end": "2026-12-06T12:43:24.719743+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-68ae-74e0-bcbe-a8ef690ec670",
+      "parent_run_id": "01a24b61-63fa-721f-9b09-8cca87bd6a87",
+      "name": "_check_refusal",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:24.718890+00:00",
+      "end": "2026-12-06T12:43:24.719129+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-63fb-77d7-869a-46a56bfdc049",
+      "parent_run_id": "01a24b61-63fa-721f-9b09-8cca87bd6a87",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:43:23.515260+00:00",
+      "end": "2026-12-06T12:43:24.718323+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-63fa-721f-9b09-8cca87bd6a87",
+      "parent_run_id": "01a24b61-63e6-76c5-aa99-779c4f243856",
+      "name": "RunnableSequence",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:23.514202+00:00",
+      "end": "2026-12-06T12:43:24.719906+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-63e6-76c5-aa99-779c4f243856",
+      "parent_run_id": "a79022a5-5f98-4ef4-b1c2-93c8741c5b85",
+      "name": "coder",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:23.494764+00:00",
+      "end": "2026-12-06T12:43:32.169034+00:00",
+      "status": "success",
+      "metadata": {
+        "agent_name": "coder",
+        "node": "coder",
+        "task_id": "task_1",
+        "review_n": 1,
+        "token_count": 11187,
+        "tool_calls": 3,
+        "duration_ms": 8672.963578021154
+      }
+    },
+    {
+      "id": "01a24b61-63e5-76b0-b01b-2e0452d696b4",
+      "parent_run_id": "01a24b61-1909-737e-b28a-778302144114",
+      "name": "route_after_pm",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:23.493554+00:00",
+      "end": "2026-12-06T12:43:23.493998+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-63e3-764b-9442-b755a43b138b",
+      "parent_run_id": "01a24b61-48a8-718f-adf8-8ea9d63f7c57",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:23.491802+00:00",
+      "end": "2026-12-06T12:43:23.492288+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-48ab-7328-8932-a485542cb54e",
+      "parent_run_id": "01a24b61-48aa-7236-a62e-ea81f59d1296",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:43:16.523299+00:00",
+      "end": "2026-12-06T12:43:23.490394+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-48aa-7236-a62e-ea81f59d1296",
+      "parent_run_id": "01a24b61-48a8-718f-adf8-8ea9d63f7c57",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:16.522712+00:00",
+      "end": "2026-12-06T12:43:23.491070+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-48aa-7236-a62e-ea809243171b",
+      "parent_run_id": "01a24b61-48a8-718f-adf8-8ea9d63f7c57",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:16.522063+00:00",
+      "end": "2026-12-06T12:43:16.522371+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-48a8-718f-adf8-8ea9d63f7c57",
+      "parent_run_id": "01a24b61-1909-737e-b28a-778302144114",
+      "name": "LangGraph",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:16.520946+00:00",
+      "end": "2026-12-06T12:43:23.492644+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-48a5-71bc-8611-f3f304bb8742",
+      "parent_run_id": "01a24b61-1941-71c2-85cf-790e06cd3d14",
+      "name": "ModelCallLimitMiddleware.after_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:16.517127+00:00",
+      "end": "2026-12-06T12:43:16.517539+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-1945-74b7-bb6a-7446889e5034",
+      "parent_run_id": "01a24b61-1944-76bd-aef7-e2d93265b928",
+      "name": "ChatOpenAI",
+      "run_type": "llm",
+      "start": "2026-12-06T12:43:04.389470+00:00",
+      "end": "2026-12-06T12:43:16.515657+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-1944-76bd-aef7-e2d93265b928",
+      "parent_run_id": "01a24b61-1941-71c2-85cf-790e06cd3d14",
+      "name": "model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:04.388542+00:00",
+      "end": "2026-12-06T12:43:16.516311+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-1943-7089-a1ac-58e4b7653377",
+      "parent_run_id": "01a24b61-1941-71c2-85cf-790e06cd3d14",
+      "name": "ModelCallLimitMiddleware.before_model",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:04.387208+00:00",
+      "end": "2026-12-06T12:43:04.387882+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-1941-71c2-85cf-790e06cd3d14",
+      "parent_run_id": "01a24b61-1909-737e-b28a-778302144114",
+      "name": "LangGraph",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:04.385780+00:00",
+      "end": "2026-12-06T12:43:16.517824+00:00",
+      "status": "success",
+      "metadata": {}
+    },
+    {
+      "id": "01a24b61-1909-737e-b28a-778302144114",
+      "parent_run_id": "a79022a5-5f98-4ef4-b1c2-93c8741c5b85",
+      "name": "pm",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:04.329953+00:00",
+      "end": "2026-12-06T12:43:23.494213+00:00",
+      "status": "success",
+      "metadata": {
+        "agent_name": "pm",
+        "node": "pm",
+        "token_count": 3461,
+        "tool_calls": 0,
+        "duration_ms": 19162.672373990063
+      }
+    },
+    {
+      "id": "a79022a5-5f98-4ef4-b1c2-93c8741c5b85",
+      "parent_run_id": null,
+      "name": "LangGraph",
+      "run_type": "chain",
+      "start": "2026-12-06T12:43:02.641237+00:00",
+      "end": "2026-12-06T12:44:22.303191+00:00",
+      "status": "success",
+      "metadata": {}
+    }
+  ]
+}

@@ -490,10 +490,11 @@ one commit. Task status: todo | map | in progress | review | done
 - **Covers:** AC-4.1-19, AC-4.1-20, AC-4.1-21
 - **Map:** to be written when the task starts.
 
-### T6 — Configuration, live run and evidence · todo
+### T6 — Configuration, live run and evidence · done
 
 - **Covers:** AC-4.1-22, AC-4.1-23
-- **Map:** to be written when the task starts.
+- **Map:** approved 2026-12-06.
+- **Evidence:** `docs/evidence/lab_4_1/` (run `a79022a5-5f98-4ef4-b1c2-93c8741c5b85`); the dashboard screenshot and link are optional (the rubric accepts an exported trace) and are left for later.
 
 ## Independent review
 
