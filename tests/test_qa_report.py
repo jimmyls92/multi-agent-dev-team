@@ -63,7 +63,7 @@ def test_ac_3_2_4_qa_settings(tmp_path):
 
     settings = load_qa_settings({}, exec_timeout=10, coder_dir=coder)
     assert settings.workspace_dir == _REPO_ROOT / "workspace_qa"
-    assert settings.model == "openai/gpt-4.1-mini"
+    assert settings.model == "anthropic/claude-haiku-5.5"
     assert settings.max_attempts == 2
     assert settings.test_timeout == 2
 

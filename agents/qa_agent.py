@@ -81,7 +81,7 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_QA_MODEL = "openai/gpt-4.1-mini"  # DEC-150
+DEFAULT_QA_MODEL = "anthropic/claude-haiku-5.5"  # DEC-150
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 

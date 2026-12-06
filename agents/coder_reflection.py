@@ -88,7 +88,7 @@ logger = logging.getLogger(__name__)
 
 EVALUATION_ATTEMPTS = 2  # DEC-171: one corrective retry
 # DEC-200: the small model left bug verdicts without a diagnosis; a larger one judges.
-EVALUATION_MODEL = os.getenv("EVALUATION_MODEL", "openai/gpt-4.1")
+EVALUATION_MODEL = os.getenv("EVALUATION_MODEL", "openai/gpt-5.4")
 
 RUBRIC_ITEMS: dict[str, str] = {
     "E1": "empty input: empty collections, empty strings, no elements",

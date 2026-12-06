@@ -53,10 +53,10 @@ in the course guide. Each LLM call has its own timeout, `LLM_TIMEOUT`
 
 | Role | Variable | Default | Why |
 |---|---|---|---|
-| Coder (ReACT passes) | `LLM_MODEL` | `openai/gpt-4.1-mini` | Many calls per task: small and fast (DEC-086) |
-| QA (test drafts, fixes) | `QA_MODEL` | `openai/gpt-4.1-mini` | Small and fast; executed tests decide, not the model (DEC-150) |
-| PM | `PM_MODEL` | `openai/gpt-4.1` | 2-4 calls per run that plan the whole project (DEC-093) |
-| Coder's self-evaluation | `EVALUATION_MODEL` | `openai/gpt-4.1` | 1-2 calls per review; the small model was not reliable at judging code (DEC-200) |
+| Coder (ReACT passes) | `LLM_MODEL` | `openai/gpt-5.4-mini` | Many calls per task: small and fast (DEC-086) |
+| QA (test drafts, fixes) | `QA_MODEL` | `anthropic/claude-haiku-5.5` | Small and fast; executed tests decide, not the model (DEC-150) |
+| PM | `PM_MODEL` | `openai/gpt-5.4` | 2-4 calls per run that plan the whole project (DEC-093) |
+| Coder's self-evaluation | `EVALUATION_MODEL` | `openai/gpt-5.4` | 1-2 calls per review; the small model was not reliable at judging code (DEC-200) |
 
 ## Setup
 

@@ -80,7 +80,7 @@ from tools.handlers import resolve_in_workspace
 if TYPE_CHECKING:  # DEC-196: the reflection module imports this one
     from agents.coder_reflection import SelfEvaluationBase
 
-MODEL = os.getenv("LLM_MODEL", "openai/gpt-4.1-mini")
+MODEL = os.getenv("LLM_MODEL", "openai/gpt-5.4-mini")
 MAX_ITERATIONS = 10  # C1.4, DEC-070
 RECURSION_LIMIT = 10 * MAX_ITERATIONS  # DEC-079: safety net only
 
