@@ -155,9 +155,12 @@ def guard_node(
                         for t in state.tasks
                     ]
             if graph_node is not None:
-                metadata = _span_metadata(graph_node, task, stats, started, update)
-                set_node_metadata(metadata)
-                _log_node(metadata, status, started, state, update)
+                try:  # DEC-211: telemetry never changes the result of a node
+                    metadata = _span_metadata(graph_node, task, stats, started, update)
+                    set_node_metadata(metadata)
+                    _log_node(metadata, status, started, state, update)
+                except Exception as exc:
+                    logger.warning("Telemetry of %s failed and was skipped: %s: %s", name, type(exc).__name__, exc)
             return update
         finally:
             current_task_id.reset(task_token)

@@ -13,6 +13,7 @@ import pytest
 import orchestration.node_guard as node_guard
 from langsmith import utils as ls_utils
 from langsmith.utils import tracing_is_enabled
+from main import _verdict
 from orchestration.graph import run
 from orchestration.telemetry import RunTelemetry
 from tests.fakes import ScriptedChatModel
@@ -131,9 +132,31 @@ def test_ac_4_1_20_unwritable_outputs(loop, monkeypatch, caplog, tmp_path):
     state = _run(_review_limit, monkeypatch)
 
     assert _summary(state) == expected and state.outcome == "unresolved"
+    assert _verdict(state) == _verdict(_run(_review_limit, monkeypatch))
     messages = " ".join(r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
     assert str(blocker / "cost_reports") in messages
     assert str(blocker / "run_logs") in messages
+
+
+@pytest.mark.parametrize("broken", ["_span_metadata", "_log_node"])
+def test_ac_4_1_20_guard_telemetry_errors(loop, monkeypatch, caplog, broken):
+    expected = _summary(_run(_looping, monkeypatch))
+
+    def boom(*args, **kwargs):
+        """Raises, as a metadata or log line that does not validate would.
+
+        Raises:
+            ValueError: Always.
+        """
+        raise ValueError("bad telemetry")
+
+    monkeypatch.setattr(node_guard, broken, boom)
+    caplog.set_level(logging.WARNING)
+
+    state = _run(_looping, monkeypatch)
+
+    assert _summary(state) == expected and not state.error
+    assert any("bad telemetry" in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
 
 
 @pytest.mark.parametrize("scenario", [_approved, _looping, _review_limit], ids=["two-task", "looping", "review-limit"])

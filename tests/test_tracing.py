@@ -173,6 +173,9 @@ def test_ac_4_1_13_span_values_match_calls(isolated_run, tmp_path):
             assert sum(meta(s)["token_count"] for s in same) == sum(r.prompt_tokens + r.completion_tokens for r in mine)
         else:
             assert m["token_count"] == sum(r.prompt_tokens + r.completion_tokens for r in mine)
+    for span in tracer.spans():  # every scripted call carries 100 + 10 tokens: a span owns exactly its own calls
+        calls = [r for r in tracer.runs if r.run_type == "llm" and tracer.descends_from(r, span)]
+        assert meta(span)["token_count"] == 110 * len(calls), (meta(span)["node"], meta(span).get("review_n"))
     coder_spans = [meta(s) for s in tracer.spans() if meta(s)["node"] == "coder"]
     assert [m["tool_calls"] for m in coder_spans] == [2, 2, 2]
     assert all(m["tool_calls_by_name"] == {"write_file": 1, "exec_python": 1} for m in coder_spans)

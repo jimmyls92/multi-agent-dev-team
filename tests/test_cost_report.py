@@ -6,12 +6,15 @@ token counts, and the report is read back from its file with its own Pydantic
 model, so a test fails if the file and the model disagree.
 """
 
+import math
 import time
 
 import pytest
 
 import agents.coder_agent as coder_agent
-from orchestration.cost_report import CostReport
+from orchestration import workspace
+from orchestration.cost_report import CostReport, _totals
+from orchestration.usage import UsageRecord
 from orchestration.graph import run
 from orchestration.telemetry import RunTelemetry
 from tests.coder_helpers import clean_evaluation, successful_task
@@ -116,6 +119,19 @@ def test_ac_4_1_27_report_per_task(isolated_run, report_dir, monkeypatch):
     assert sum(p.cost_usd for p in parts) == pytest.approx(report.total.cost_usd)
 
 
+def test_ac_4_1_9_costs_add_without_float_drift():
+    records = [
+        UsageRecord(agent_name=agent, node=agent, model="m", cost_usd=cost, provider_cost_usd=cost)
+        for agent, cost in (("pm", 0.1), ("coder", 0.2), ("qa", 0.3))
+    ]
+
+    total = _totals(records)
+    parts = [_totals([r]) for r in records]
+
+    assert total.cost_usd == 0.6 and total.provider_cost_usd == 0.6
+    assert math.fsum(p.cost_usd for p in parts) == total.cost_usd
+
+
 def _review_limit(loop, monkeypatch):
     """Runs a task the QA never approves, with a review limit of 2."""
     monkeypatch.setenv("QA_MAX_ITERATIONS", "2")
@@ -161,13 +177,29 @@ def _invalid_rates(loop, monkeypatch):
     return run(REQUIREMENT, pm_model=pm, coder_model=ScriptedChatModel([])), pm
 
 
+def _unarchivable(loop, monkeypatch):
+    """Runs when the previous files of the workspace cannot be archived."""
+    def broken(*args, **kwargs):
+        """Raises, as a read-only workspace would.
+
+        Raises:
+            OSError: Always.
+        """
+        raise OSError("read-only")
+
+    monkeypatch.setattr(workspace, "archive_workspace", broken)
+    pm = ScriptedChatModel([])
+    return run(REQUIREMENT, pm_model=pm, coder_model=ScriptedChatModel([]), qa_review=FakeQA({})), pm
+
+
 @pytest.mark.parametrize("scenario, result, fragment", [
     (_review_limit, "unresolved", "task_1 not approved"),
     (_out_of_time, "unresolved", "not approved"),
     (_pm_fails, "error", "PM down"),
     (_invalid_settings, "error", "QA_MAX_ITERATIONS"),
     (_invalid_rates, "error", "bad_rates.json"),
-], ids=["review-limit", "out-of-time", "pm-fails", "invalid-settings", "invalid-rates"])
+    (_unarchivable, "error", "cannot archive"),
+], ids=["review-limit", "out-of-time", "pm-fails", "invalid-settings", "invalid-rates", "unarchivable"])
 def test_ac_4_1_8_report_on_every_outcome(loop, report_dir, monkeypatch, scenario, result, fragment):
     final, pm = scenario(loop, monkeypatch)
 

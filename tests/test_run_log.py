@@ -19,7 +19,9 @@ from orchestration.run_log import NodeLine, RunFinishedLine, TaskClosedLine, par
 from orchestration.telemetry import RunTelemetry
 from tests.coder_helpers import clean_evaluation, successful_task
 from tests.fakes import ScriptedChatModel
-from tests.test_cost_report import _invalid_settings, _out_of_time, _pm_fails, _read, _review_limit  # noqa: F401
+from tests.test_cost_report import (  # noqa: F401
+    _invalid_settings, _out_of_time, _pm_fails, _read, _review_limit, _unarchivable,
+)
 from tests.test_integration_loop import FakeQA, _pm, _task_draft, approved, failing, loop  # noqa: F401
 from tests.test_pm_agent import REQUIREMENT, _spec_reply, _tasks_reply
 from tests.test_tracing import MemoryTracer, meta, traced
@@ -148,7 +150,8 @@ def test_ac_4_1_25_task_closed_by_guard(isolated_run, log_dir):
     (_out_of_time, "unresolved", "not approved"),
     (_pm_fails, "error", "PM down"),
     (_invalid_settings, "error", "QA_MAX_ITERATIONS"),
-], ids=["review-limit", "out-of-time", "pm-fails", "invalid-settings"])
+    (_unarchivable, "error", "cannot archive"),
+], ids=["review-limit", "out-of-time", "pm-fails", "invalid-settings", "unarchivable"])
 def test_ac_4_1_26_run_finished_event(loop, monkeypatch, tmp_path, log_dir, scenario, result, fragment):
     scenario(loop, monkeypatch)
 

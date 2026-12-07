@@ -310,7 +310,7 @@ each idea has a stable ID (`IMP-NNN`, never reused).
 ### IMP-024 A smaller model for the Coder's self-evaluation
 - Status: planned (Module 4)
 - Area: Coder self-reflection (Lab 3.3)
-- Why: `EVALUATION_MODEL` defaults to `openai/gpt-4.1`, a large model, in
+- Why: `EVALUATION_MODEL` defaulted to `openai/gpt-4.1` (now `openai/gpt-5.4`), a large model, in
   the Coder's path, while C4.5 asks for small, fast models for the Coder
   and the QA. It was chosen because the small model was not reliable at
   judging code (DEC-200). Found by the independent review of Module 3.

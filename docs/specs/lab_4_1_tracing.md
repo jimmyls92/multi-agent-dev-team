@@ -211,8 +211,8 @@ Tests in `tests/test_tracing.py` with the in-memory tracer.
 - **When** the run ends
 - **Then** the spans carrying an `agent_name` are, per node, exactly the
   executions that the progress log shows (two-task run: 1 `pm`, 2 `coder`,
-  2 `reflect`, 2 `qa`; looping run: 1 `pm`, 2 `coder`, 2 `reflect`, 2
-  `qa`), each a child of the root
+  2 `reflect`, 2 `qa`; looping run: 1 `pm`, 3 `coder`, 3 `reflect`, 3
+  `qa`, because it has two tasks and one task is reviewed twice), each a child of the root
 
 #### AC-4.1-12 — Each agent span has the required fields and its task
 
@@ -370,8 +370,9 @@ Tests in `tests/test_run_log.py`.
 
 ### Tolerance and configuration (DEC-211)
 
-Tests in `tests/test_telemetry_tolerance.py`; the live check in
-`tests/test_tracing_live.py`.
+Tests in `tests/test_telemetry_tolerance.py`; the live check
+(`test_ac_4_1_23_live_single_trace`) and the `.env.example` check in
+`tests/test_tracing.py`.
 
 #### AC-4.1-19 — A run without tracing configured goes on
 
@@ -390,7 +391,9 @@ Tests in `tests/test_telemetry_tolerance.py`; the live check in
 - **Given** `docs/cost_reports/` and `docs/run_logs/` that cannot be written
 - **When** a run ends
 - **Then** the final state, the result and the exit code are the ones the
-  run would have had, and a WARNING names each file that failed
+  run would have had, and a WARNING names each folder that failed; an error
+  while building a span's metadata or a log line is logged as a WARNING and
+  skipped, the node's update is returned as it was
 
 #### AC-4.1-21 — Instrumentation does not change the result
 
@@ -458,34 +461,34 @@ Decided in each task's map, not here:
 Each task covers at least one AC, is reviewable in ~15 minutes and ends in
 one commit. Task status: todo | map | in progress | review | done
 
-### T1 — Usage recorder and rate table · review
+### T1 — Usage recorder and rate table · done
 
 - **Covers:** AC-4.1-1, AC-4.1-2, AC-4.1-3, AC-4.1-4, AC-4.1-5, AC-4.1-6
 - **Map:** to be written when the task starts.
 
-### T2 — Cost report at the end of every run, per agent and per task · review
+### T2 — Cost report at the end of every run, per agent and per task · done
 
 - **Covers:** AC-4.1-7, AC-4.1-8, AC-4.1-9, AC-4.1-27
 - **Map:** to be written when the task starts.
 
-### T3 — One root trace and span metadata, with task fields · review
+### T3 — One root trace and span metadata, with task fields · done
 
 - **Covers:** AC-4.1-10, AC-4.1-11, AC-4.1-12, AC-4.1-13, AC-4.1-14,
   AC-4.1-16, AC-4.1-24 (the QA's own tools are counted in T3b; the
   Coder's and `reflect`'s here)
 - **Map:** approved 2026-11-30.
 
-### T3b — The QA's tools inside the trace · review
+### T3b — The QA's tools inside the trace · done
 
 - **Covers:** AC-4.1-15, AC-4.1-29 (and the QA part of AC-4.1-13)
 - **Map:** approved 2026-11-30.
 
-### T4 — Structured run log and its task and run events · review
+### T4 — Structured run log and its task and run events · done
 
 - **Covers:** AC-4.1-17, AC-4.1-18, AC-4.1-25, AC-4.1-26, AC-4.1-28
 - **Map:** to be written when the task starts.
 
-### T5 — Telemetry never changes the result · review
+### T5 — Telemetry never changes the result · done
 
 - **Covers:** AC-4.1-19, AC-4.1-20, AC-4.1-21
 - **Map:** to be written when the task starts.
@@ -498,5 +501,22 @@ one commit. Task status: todo | map | in progress | review | done
 
 ## Independent review
 
-- **Date:**
-- **Findings and triage:** fix (→ task R1) | discard (reason) | backlog (IMP-NNN)
+- **Date:** 2026-12-06
+- **Findings and triage:** no blocker for C4.1 or C4.4.
+  - Fixed in R1: telemetry errors inside the node guard (now WARNING and
+    skipped) and a rate file that is not UTF-8 (now `RatesError`);
+    AC-4.1-13 checks each span's tokens against its own model calls;
+    AC-4.1-8 and AC-4.1-26 cover a workspace that cannot be archived;
+    AC-4.1-20 compares the exit code; per-agent costs add up to the total
+    (`math.fsum`); spec text corrected (AC-4.1-11, AC-4.1-20, test file
+    names); `docs/cost_reports/` and `docs/run_logs/` ignored by git; the
+    mocked tests never trace to LangSmith.
+  - Not covered: no mocked test gives `reflect` an improvement pass with
+    tool calls (the live run shows 2 tool calls in `reflect`).
+  - Backlog / documentation (C4.9): README section on traces, run logs, cost
+    reports and the `RATES_FILE` and `LANGSMITH_*` variables.
+
+### R1 — Fixes of the independent review · done
+
+- **Covers:** the findings above.
+- **Map:** approved 2026-12-06.

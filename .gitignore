@@ -20,6 +20,10 @@ workspace_coder_history/
 workspace_qa/
 workspace_history/
 
+# Outputs of each run (Lab 4.1); the evidence of a run is copied to docs/evidence/
+docs/cost_reports/
+docs/run_logs/
+
 # Lab source material (local reference only, contains its own .env)
 lab-2-1/
 Multi-agents-lab-2-2/

@@ -267,6 +267,17 @@ def test_ac_4_1_5_invalid_rates(isolated_run, tmp_path, monkeypatch, rates, frag
         load_rates(file)
 
 
+def test_ac_4_1_5_rates_not_utf8(isolated_run, tmp_path, monkeypatch):
+    file = tmp_path / "bad_rates.json"
+    file.write_bytes(b'{"model-a": ' + bytes([0xFF, 0xFE]) + b"}")
+    monkeypatch.setenv("RATES_FILE", str(file))
+    pm, coder = ScriptedChatModel([]), ScriptedChatModel([])
+
+    final = run(REQUIREMENT, pm_model=pm, coder_model=coder)
+
+    assert "bad_rates.json" in final.error and pm.calls == [] and coder.calls == []
+
+
 def test_ac_4_1_6_provider_cost(callback):
     _call(callback, "model-a", _usage(1000, 500), provider_cost=0.0071)
     _call(callback, "model-a", _usage(1000, 500))

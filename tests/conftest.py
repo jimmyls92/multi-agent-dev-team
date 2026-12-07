@@ -164,6 +164,18 @@ def _temporary_run_logs(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_langsmith_tracing(monkeypatch):
+    """Switches LangSmith tracing off in every test, whatever the developer's ``.env`` says.
+
+    A test that needs it (the live trace test) sets it again.
+
+    Args:
+        monkeypatch: Pytest's monkeypatch fixture.
+    """
+    monkeypatch.delenv("LANGSMITH_TRACING", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _fresh_coder_agent():
     """Clears the Coder's cached default agent before and after every test.
 

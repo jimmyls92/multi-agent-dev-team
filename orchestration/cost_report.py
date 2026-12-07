@@ -11,6 +11,7 @@ Typical usage example:
     path = write_report(report, Path("docs/cost_reports"))
 """
 
+import math
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -120,8 +121,8 @@ def _totals(records: Iterable[UsageRecord]) -> Totals:
         cached_tokens=sum(r.cached_tokens for r in records),
         completion_tokens=completion,
         total_tokens=prompt + completion,
-        cost_usd=sum(r.cost_usd for r in records),
-        provider_cost_usd=sum(provider) if provider else None,
+        cost_usd=math.fsum(r.cost_usd for r in records),  # exact sum: the parts add up to the total
+        provider_cost_usd=math.fsum(provider) if provider else None,
     )
 
 

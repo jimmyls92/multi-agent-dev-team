@@ -107,7 +107,7 @@ def load_rates(path: Path) -> RateTable:
     """
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:  # DEC-211: a rate file that is not UTF-8 is a RatesError too
         raise RatesError(f"{path}: cannot read the rate file ({exc})") from exc
     except json.JSONDecodeError as exc:
         raise RatesError(f"{path}: the rate file is not valid JSON ({exc})") from exc
