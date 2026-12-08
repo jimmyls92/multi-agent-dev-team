@@ -4695,3 +4695,234 @@ A decision can mix bases; then each part states its own.
 - Alternatives: `run()` coordinates each piece (four tasks touch it); put the
   object in `tracing.py` (the file would stop looking like the lab's).
 - Code: pending (Lab 4.1, T1 to T4)
+
+### DEC-220 Retries cover transient and unknown failures, not permanent ones or tool results
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Required (C4.2: retry transient failures); the classification is Preferred
+- Context: C4.2 asks for retries with backoff on transient failures; an error
+  that does not change when repeated (a 404 "Model blocked by guardrail") only
+  costs time and money.
+- Decision: `classify_error` keeps an explicit list of OpenAI SDK exceptions:
+  timeout, network, 429 and 5xx are transient; 400, 401, 403, 404 and 422 are
+  permanent. In tools only an infrastructure failure is retried (the MCP server
+  does not answer, an `OSError`); a failing `pytest` or a script timeout is a
+  result and is not repeated. An invalid LLM output keeps its own corrective
+  retry (DEC-088, DEC-171), outside this policy.
+- Why: failures that cannot change are seen at once and with their reason; one
+  `POLICY` table can be audited and tested whole.
+- Alternatives: retry every failure (wastes calls on permanent errors).
+- Code: pending (Lab 4.2)
+
+### DEC-221 Backoff starts at 1 s, doubles, has jitter and a cap, and never passes `RUN_TIMEOUT`
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Required (C4.2: exponential backoff with jitter)
+- Context: the run's deadline is checked by the graph only between nodes
+  (DEC-168); a retry that ignores it would break it.
+- Decision: base delay 1 s, doubled on each retry, with jitter and a cap
+  (`RETRY_BASE_DELAY`, `RETRY_MAX_DELAY`); the wait reads the time left of the
+  run and is shortened or cancelled (class `deadline`) if it does not fit. The
+  clock and the sleep are injected so tests do not wait.
+- Why: the worst case per call is predictable (about 7 s of waiting) and tests
+  are fast and deterministic. Known cost: with `LLM_TIMEOUT` 60 s a call can
+  take 4 x 60 + 7 s, more than one Coder pass can afford (IMP-032).
+- Alternatives: fixed delay (no backoff, fails C4.2).
+- Code: pending (Lab 4.2)
+
+### DEC-222 One breaker per model and one for MCP reads, in `error_handling.py`
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Preferred; the breaker itself is Required (C4.3)
+- Context: PM, Coder and QA use different models; a blocked or down model
+  should not stop the others.
+- Decision: a registry of breakers keyed by the model id or `mcp`, with the
+  `CircuitBreaker` class in `orchestration/error_handling.py` next to the
+  classification and the degradation (no separate `circuit_breaker.py`). Only
+  calls to external services (the LLM and the MCP read) have a breaker; local
+  tools and `pytest` have none, though local tools keep the retry on an
+  infrastructure failure (C4.2 asks for retries on every tool call). Where the
+  registry lives (per run or per process) is decided in the technical phase.
+- Why: isolation and a log that says which model fails. One file for all
+  error handling.
+- Alternatives: one breaker per provider (a broken model would block the
+  working ones); a separate module for the breaker.
+- Code: pending (Lab 4.2)
+
+### DEC-223 An open circuit fails fast with the cache or a structured error
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Required (C4.3: cache or structured error, no crash)
+- Context: waiting for the half-open state would make a run unpredictable and
+  could spend `RUN_TIMEOUT`.
+- Decision: `call_resilient` returns the cached response if there is one
+  (Lab 4.3) or a `StructuredError` (model, class, reason, when it is probed
+  again). The task closes `failed` with its reason; the final verdict is
+  `partially_completed` or `error`, never `success`. The error class
+  `circuit_open` is its own class, not a permanent one: it closes only its
+  task, because after the cool-down a probe call may close the breaker.
+  Waiting for the cool-down inside the call is IMP-031.
+- Why: the run ends quickly and with a clear report.
+- Alternatives: wait for the half-open probe (IMP-031).
+- Code: pending (Lab 4.2)
+
+### DEC-224 Response cache on disk with a configurable TTL
+- Date: 2026-12-08 · Area: Cost (Lab 4.3) · Status: accepted
+- Basis: Required (C4.5: cache with configurable TTL)
+- Context: C4.5 asks that a repeated request inside the TTL uses the cache
+  and an expired one does not.
+- Decision: `orchestration/llm_cache.py` stores the model's response to an
+  exact request (key: hash of model, messages and tools) in a folder outside
+  git and outside the Docker image (`CACHE_DIR`); `CACHE_TTL` defaults to
+  3600 s and `0` disables it. A hit costs 0, adds no tokens and is counted
+  apart (`cached` in the report and the span). It is not the model's KV cache
+  (managed by the provider, visible only as `cached_tokens`) nor a checkpoint
+  of the run (LangGraph's checkpointer, not proposed).
+- Why: repeating a demo costs 0; it gives the breaker something to return.
+  Inside one run an identical request almost never repeats (ReACT messages
+  grow), so the saving shows mostly in the PM and the QA. The experiment phase
+  must set `CACHE_TTL=0` to see real effects.
+- Alternatives: no cache (fails C4.5); an in-memory cache (useless across runs).
+- Code: pending (Lab 4.3)
+
+### DEC-225 Retries are visible: one WARNING per retry and a `retries` count
+- Date: 2026-12-08 · Area: Observability (Lab 4.2) · Status: accepted
+- Basis: Preferred; the rubric asks for retries counted apart from the first attempt
+- Context: without a number a transient failure is invisible in LangSmith.
+- Decision: a WARNING per retry (attempt n of 3, cause, wait) and a `retries`
+  field in the span metadata and in each node's line of the run log. The cost
+  report still counts only the calls that answered (IMP-027 covers the rest).
+- Why: direct evidence for the evaluator and quick diagnosis.
+- Alternatives: log only (not queryable in traces).
+- Code: pending (Lab 4.2)
+
+### DEC-226 The breaker counts calls that fail after their retries, not attempts
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Required (C4.2 and C4.3 checked separately)
+- Context: if attempts counted, one call would open the breaker at its third
+  attempt and make only 2 retries.
+- Decision: the counter goes up once per call, at the end of `call_resilient`;
+  the half-open probe is a single attempt without retries. It opens after 3
+  consecutive failed calls. The README must say "3 failures" means 3 calls.
+- Why: two clear, independent tests, one per criterion.
+- Alternatives: count attempts (breaks C4.2). Cost: up to 12 real attempts and
+  their waits before the first cut.
+- Code: pending (Lab 4.2)
+
+### DEC-227 An unknown error is treated as transient
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Required in effect (the evaluator forces failures with generic exceptions)
+- Context: a first proposal ("when in doubt, do not retry") would fail C4.2.
+- Decision: `classify_error` returns `unknown` by default; it is retried up to
+  3 times like a transient one, counts for the breaker, and the WARNING names
+  its type so it can be promoted later. `TypeError` and `AttributeError` are
+  not made permanent.
+- Why: retrying our own bug costs about 7 s; not retrying a failure the
+  evaluator forces with that type fails C4.2 and a Not Yet fails the whole
+  competence.
+- Alternatives: treat those two types as permanent.
+- Code: pending (Lab 4.2)
+
+### DEC-228 What is delivered when something fails for good
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Required (C3.3: never `success` with unresolved tasks); Preferred for the rest
+- Context: today any exception of a node writes `error` and the routers end the
+  run, so the finished tasks are lost from view.
+- Decision: two bad endings: `error` (the system could not do its work:
+  configuration or infrastructure) and `partially_completed` (it worked but
+  not every task is approved; it replaces `unresolved` in `main._verdict`, the
+  log, the cost report, the README and the tests, and is also used when the
+  time or the QA loop limit ends the run, and when no task was approved).
+  `success` only with all tasks approved. A permanent configuration failure
+  (401, 403, 404 of a blocked model, missing key or rate) stops the run at the
+  first attempt, except in Reflect, which is optional and is skipped; a
+  permanent request failure (400, 422, context too long) closes only that
+  task. The node guard no longer decides: it asks `degrade(error, node, task)`
+  in `error_handling.py`, which returns `stop_run` (the update carries
+  `error`) or `close_task` (task `failed` with `closed_reason`, no `error`).
+  `route_after_pass` skips Reflect and the QA when the Coder closed its task.
+  The final report always has the result, a table of tasks (done, failed with
+  class and reason, not attempted), the state of each file ("approved by the
+  QA" or "not verified"), where the trace, log and cost report are, and a
+  non-zero exit code. The PM failing is always `error`.
+- Why: the user gets what was built and knows what is missing.
+- Alternatives: keep ending every run on any error.
+- Code: pending (Lab 4.2)
+
+### DEC-229 Permanent errors do not open the breaker
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Preferred; refines DEC-226
+- Context: a 400 or a 401 says my request or my key is wrong, not that the
+  provider is down; counting them would open the circuit on three bad requests.
+- Decision: only calls that fail after exhausting their retries on a
+  `transient` or `unknown` error raise the counter. A permanent error, an
+  invalid output, a tool result and an already open circuit do not touch it.
+  A successful call sets it to 0 and leaves the breaker closed.
+- Why: the breaker measures the health of the provider.
+- Alternatives: count every failure. Cost: a transient wrongly classified as
+  permanent never opens the breaker.
+- Code: pending (Lab 4.2)
+
+### DEC-230 Spend per agent and per step in the root trace and in Monitoring
+- Date: 2026-12-08 · Area: Observability (Lab 4.3) · Status: accepted
+- Basis: Preferred; builds on DEC-213 and DEC-218
+- Context: LangSmith sums the run's total tokens and cost by itself, but
+  nothing sums by agent and nothing counts calls or Coder-QA rounds;
+  `agent_name` is metadata on the node's span, added when the node ends, so
+  Monitoring cannot group by it (it groups by a tag or metadata key that the
+  LLM runs themselves carry).
+- Decision: (1) at the end of the run, the root span, `run_finished` and the
+  cost report get `usage_by_agent` (per `pm`, `coder`, `qa`: prompt and
+  completion tokens, `llm_calls`, `tool_calls`, cost), `qa_rounds` and
+  `rounds_by_task`, and `tokens_by_step` (PM: `spec` and `tasks`; Coder:
+  `react` and `reflect`; QA: each pass with its `review_n`). (2) Each LLM call
+  carries `agent_name` and `step` as its own metadata (the guard opens a
+  tracing context before the node; child runs inherit it), so Monitoring can
+  group by agent. (3) The root totals must match the cost report (test).
+  Together with IMP-029 (result on the root). Not confirmed: a Monitoring
+  chart of tokens grouped by metadata; to check on a real run.
+- Why: see which agent spends most, and how many rounds a task cost, without
+  opening each trace; evidence for the experiment phase.
+- Alternatives: only the cost report (not in LangSmith); only root metadata
+  (not in Monitoring).
+- Code: pending (Lab 4.3)
+
+### DEC-231 A Coder pass that fails after writing files goes to the QA, without Reflect
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Preferred; refines DEC-228
+- Context: today an exception in the ReACT loop loses the whole pass: the files
+  stay on disk, but the state learns them from the agent's messages, which
+  never arrive.
+- Decision: if the pass wrote at least one file before failing (not for a
+  permanent configuration failure, which stops the run), the Coder returns the
+  pass marked as degraded, with the files and without a `CoderResult`, and a
+  router sends it straight to the QA, skipping Reflect. The QA decides with
+  real tests: it approves, sends the task back to the Coder within the review
+  limit, or closes it `failed`. A second degraded pass that writes nothing
+  closes the task `failed`, so there is no loop. A registry of written files
+  that does not depend on the agent's messages is needed (`dispatch_tool`
+  notes each write). The report says "approved after a Coder failure".
+- Why: approval comes from the QA's real tests (C3.1), so working code is not
+  thrown away; Reflect needs a `CoderResult` that the pass does not have, its
+  improvement pass would use the model that just failed, and the QA's report is
+  a better guide than a self-critique of half-done code.
+- Alternatives: always close the task `failed` and keep the files as "not
+  verified" (simpler); go through Reflect's evaluation only (Reflect would have
+  to work without a `CoderResult`).
+- Code: pending (Lab 4.2)
+
+### DEC-232 A task keeps `status` and gets a separate `verification` field
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Preferred; refines DEC-228 and DEC-231
+- Context: `failed` mixes three cases: no code, code that the QA checked and
+  found wrong, and code that the QA could not check ("the QA could not review
+  it", DEC-142). A user needs to tell them apart.
+- Decision: `TaskState` gets `verification`: `approved` (the QA's tests pass),
+  `rejected` (the tests ran and still fail at the review limit),
+  `unverified` (the QA could not review it) or `none` (no code). `status`
+  stays `pending`, `in_progress`, `done` or `failed`; the routers and the
+  verdict read only `status`. The field goes to the `task_closed` line of the
+  run log, the cost report, the QA span and the file states of the final report
+  ("approved by the QA" or "not verified" come from it). `closed_reason` stays
+  as the free-text cause.
+- Why: a typed field can be filtered in the log, the report and LangSmith; C3.3
+  is unchanged because any task that is not `done` is not a success.
+- Alternatives: a new `unverified` status (touches routers, verdict and
+  telemetry, and still mixes the other two cases).
+- Code: pending (Lab 4.2)

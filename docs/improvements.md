@@ -445,3 +445,62 @@ each idea has a stable ID (`IMP-NNN`, never reused).
   first whether the LangSmith client already retries a failed send, and
   decide whether to wrap it or to configure it. Keep it in the background so
   the run is never slower.
+
+### IMP-029 Put the run's final result on the LangSmith root trace
+- Status: idea
+- Area: Observability (Lab 4.1, next spec)
+- Why: the root trace of LangSmith is `success` whenever the graph does not
+  crash, also when a run ends `unresolved`. The real verdict (`success`,
+  `unresolved` or `error`, with its reason) is only in the cost report and the
+  run log, so finding the runs that had a problem means opening each trace.
+- Rubric: C4.1 and C3.3 (a success must be told apart from an unresolved
+  exit). No criterion breaks: it only adds metadata and a tag.
+- Notes: at the end of the run write `result`, `reason`, `tasks_done` and
+  `tasks_failed` into the root's metadata, and a tag such as
+  `result:unresolved` so the traces list can be filtered. Telemetry never
+  changes the result of a run (DEC-211): a failure here is logged and skipped.
+
+### IMP-030 Keep the reason why the QA could not review a task
+- Status: idea
+- Area: Observability (Lab 4.1, next spec)
+- Why: when the QA cannot produce runnable tests it closes the task with
+  "the QA could not review it". The real cause (`last error: ...`, in the
+  report's `qa` issue) lives only in the final state, so after the run it is
+  lost: the two `unresolved` runs of 2026-12-06 with `gpt-5.4-mini` cannot be
+  explained any more.
+- Rubric: C4.1 and C3.3. No criterion breaks.
+- Notes: copy the issue's description into the `task_closed` event of the run
+  log, into the cost report's task entry and into the span's metadata (cut to
+  a safe length).
+
+### IMP-031 Wait for the breaker's cool-down instead of failing the task
+- Status: idea
+- Area: Resilience (Lab 4.2)
+- Why: with the circuit open, a call fails at once and its task closes
+  `failed`, even if the provider was only down for a few seconds and the
+  cool-down is about to end. The task is not retried later on its own.
+- Rubric: C4.3 (the open breaker must return a cache or a structured error
+  without crashing). Waiting must never break that: it is only allowed when
+  the remaining time of `RUN_TIMEOUT` covers the wait, and otherwise the call
+  still fails fast.
+- Notes: before giving up, the call sleeps until the half-open probe and
+  makes that single attempt. Cost: a sleep inside the call, harder timeout
+  tests, and a less predictable run time. Not done in Lab 4.2 (D4).
+
+### IMP-032 One variable that governs every timeout of a run
+- Status: idea
+- Area: Resilience (Lab 4.2)
+- Why: a run has nested time limits that know nothing of each other:
+  `RUN_TIMEOUT` (1800 s, checked only between nodes), `LLM_TIMEOUT` (60 s per
+  attempt), `MCP_TIMEOUT` (30 s), `EXEC_TIMEOUT` (10 s, capped by
+  `MAX_TIMEOUT` 30 s) and `QA_TEST_TIMEOUT` (2 s). With 3 retries a model call
+  can take 4 x 60 + 7 = 247 s, and a Coder pass of 10 calls 2470 s, more than
+  the whole run's limit.
+- Rubric: C4.2 and C4.3 (retries and breaker must not break the run's time
+  limit); the README already admits a run can overshoot `RUN_TIMEOUT` by one
+  step. No criterion breaks if it is not done.
+- Notes: `RUN_TIMEOUT` becomes the single budget. Each call and each backoff
+  wait gets `min(its own timeout, time left)`; at start-up a check rejects
+  incoherent values (`LLM_TIMEOUT x 4 + 7 <= RUN_TIMEOUT`, `QA_TEST_TIMEOUT <
+  EXEC_TIMEOUT <= MAX_TIMEOUT`) with a clear message. D2 of the Lab 4.2
+  proposal only guarantees that a backoff wait never passes the deadline.
