@@ -4711,7 +4711,8 @@ A decision can mix bases; then each part states its own.
 - Why: failures that cannot change are seen at once and with their reason; one
   `POLICY` table can be audited and tested whole.
 - Alternatives: retry every failure (wastes calls on permanent errors).
-- Code: pending (Lab 4.2)
+- Code: `orchestration/error_handling.py::classify_error`, `_POLICY`; the
+  tool side is pending (T3)
 
 ### DEC-221 Backoff starts at 1 s, doubles, has jitter and a cap, and never passes `RUN_TIMEOUT`
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -4726,7 +4727,9 @@ A decision can mix bases; then each part states its own.
   are fast and deterministic. Known cost: with `LLM_TIMEOUT` 60 s a call can
   take 4 x 60 + 7 s, more than one Coder pass can afford (IMP-032).
 - Alternatives: fixed delay (no backoff, fails C4.2).
-- Code: pending (Lab 4.2)
+- Code: `orchestration/error_handling.py::call_resilient`,
+  `RunResilience.backoff`; the wait is not shortened: if it does not fit,
+  no retry is made (class `deadline`). The run's deadline is set in T2
 
 ### DEC-222 One breaker per model and one for MCP reads, in `error_handling.py`
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -4817,7 +4820,7 @@ A decision can mix bases; then each part states its own.
   evaluator forces with that type fails C4.2 and a Not Yet fails the whole
   competence.
 - Alternatives: treat those two types as permanent.
-- Code: pending (Lab 4.2)
+- Code: `orchestration/error_handling.py::classify_error`
 
 ### DEC-228 What is delivered when something fails for good
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -4926,3 +4929,136 @@ A decision can mix bases; then each part states its own.
 - Alternatives: a new `unverified` status (touches routers, verdict and
   telemetry, and still mixes the other two cases).
 - Code: pending (Lab 4.2)
+
+### DEC-233 Retries and the breaker wrap each model call in a `wrap_model_call` middleware
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Required (C4.2: retries at the single call, not the agent loop); the place is Preferred
+- Context: every LLM call but one goes through `create_agent` (the Coder's
+  ReACT loop and `structured_call`, used by the PM, the QA and Reflect); the
+  Coder's planning call uses `with_structured_output` directly. Tests pass
+  fake models that never go through `get_chat_model`.
+- Decision: one function, `call_resilient(key, call)` in
+  `orchestration/error_handling.py`, applies classification, retries, backoff
+  and the breaker to one call. A `wrap_model_call` middleware calls it around
+  each model call of every `create_agent`; the planning call calls it
+  directly. The breaker key is the request's model id. Tools use it inside
+  `dispatch_tool`, only around infrastructure failures (`OSError`, DEC-220),
+  since `dispatch_tool` never raises; the MCP read uses it with the key `mcp`.
+- Why: the middleware wraps exactly one model call, so a retry never repeats
+  the agent loop; it behaves the same with real and fake models, so the tests
+  exercise the real path.
+- Alternatives: a wrapper chat model returned by `get_chat_model` (fake models
+  bypass it, and it must re-implement `bind_tools` and
+  `with_structured_output`).
+- Code: pending (Lab 4.2)
+
+### DEC-234 The OpenAI client does not retry; our backoff honours `Retry-After`
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Required (C4.2: at most 3 retries per call)
+- Context: `ChatOpenAI` retries by itself (2 retries by default, on network
+  errors, timeouts, 408, 409, 429 and 5xx, honouring `Retry-After`). On top of
+  our 3 retries one call could make up to 9 attempts, unseen by the log, the
+  `retries` count and the breaker (IMP-027).
+- Decision: `get_chat_model` builds `ChatOpenAI` with `max_retries=0`. When a
+  failed attempt carries a `Retry-After` header, our wait uses it instead of
+  the computed delay, still capped by `RETRY_MAX_DELAY` and by the time left
+  of the run (DEC-221).
+- Why: our retries are the only ones, so every attempt is logged and counted;
+  the one useful feature of the SDK's retries is kept.
+- Alternatives: keep both layers (breaks the limit of 3 and the counts); keep
+  only the SDK's (no log, no deadline, no retry of unknown errors, DEC-227).
+- Code: `orchestration/error_handling.py::_retry_after` (also reads
+  `retry-after-ms`); `max_retries=0` is pending (T3)
+
+### DEC-235 Breakers live per run; a breaker left open starts the next run as "suspect"
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Preferred; settles the open point of DEC-222
+- Context: the breakers keep state (consecutive failures, open or not). Kept
+  per process, it leaks between tests and runs; kept per run, a model that
+  was down makes the next run spend 3 calls x 4 attempts to find out again.
+- Decision: the registry is created by `run()` and held in a `ContextVar`,
+  like telemetry; outside a run a default registry is used that tests can
+  reset. At the end of a run the open breakers are written to a JSON file
+  outside git and the image; a breaker found there, if not older than a fixed
+  limit (1 h), starts the next run as `suspect`: its first call keeps its 3
+  retries, and if it fails the breaker opens at once instead of after 3 calls;
+  if it succeeds the breaker closes. Starting `suspect` logs a WARNING. Done
+  as the last task of the Lab 4.2 spec; if the spec runs long it moves to the
+  backlog without touching any criterion.
+- Why: predictable runs and isolated tests; a provider still down is found
+  with 4 attempts instead of 12. A half-open start (one attempt, no retries)
+  was rejected: an assessor checking C4.2 right after a run that opened the
+  breaker would see a call with no retries.
+- Alternatives: registry per process (state leaks across tests); start the
+  next run half-open (risks C4.2); no memory across runs (simpler, slower to
+  detect a provider that is still down).
+- Code: pending (Lab 4.2)
+
+### DEC-236 Timeouts: only the backoff respects the run's deadline, plus a start-up warning
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
+- Basis: Provisional
+- Context: the run's limits are nested and independent (IMP-032); with 3
+  retries one model call can take 4 x 60 + 7 = 247 s.
+- Decision: keep DEC-221 (a backoff wait is shortened or cancelled to fit the
+  time left, and no new attempt starts after the deadline) and add one
+  WARNING at start-up when `LLM_TIMEOUT x 4 + RETRY_MAX_DELAY x 3` exceeds
+  `RUN_TIMEOUT`. A single time budget for every call is not done.
+- Why: enough for C4.2 and C4.3, small, and the incoherent configuration is
+  visible.
+- Alternatives: IMP-032 (every call gets `min(its timeout, time left)` and
+  invalid values are rejected at start-up): more robust, touches settings,
+  the MCP client and the executor.
+- Revisit when: a run overshoots `RUN_TIMEOUT` by more than one step in
+  practice, or Lab 4.4 needs the guarantee.
+- Code: `orchestration/settings.py::timeout_warning` (the formula uses
+  `RETRY_MAX`), `orchestration/graph.py::_run`; the deadline part is
+  pending (T2)
+
+### DEC-237 The wrapper reads the run's context from a context variable
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T1) · Status: accepted
+- Basis: Preferred
+- Context: `call_resilient` needs the retry settings, the run's deadline, a
+  clock, a sleep and a random source; its callers (a middleware,
+  `dispatch_tool`, the MCP read) know none of them, and tests must not wait.
+- Decision: a `RunResilience` dataclass in a `ContextVar`, activated with
+  `activate()` like the run's telemetry. Outside a run, a context built from
+  `os.environ` without a deadline is used. Tests activate one with a fake
+  clock, sleep and random source. T2 adds the breakers' registry to it.
+- Why: no signature changes from the agents down; one place for everything a
+  call needs from its run.
+- Alternatives: pass the deadline and settings as parameters through every
+  agent (touches every call site).
+- Code: `orchestration/error_handling.py::RunResilience`,
+  `current_resilience`
+
+### DEC-238 `LoopSettings` becomes `RunSettings` and holds the retry settings
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T1) · Status: accepted
+- Basis: Preferred
+- Context: the new variables (`RETRY_MAX`, `RETRY_BASE_DELAY`,
+  `RETRY_MAX_DELAY`, `BREAKER_COOLDOWN`) need validation at the start of a
+  run; `LoopSettings` already holds run-wide values (`RUN_TIMEOUT`,
+  `LLM_TIMEOUT`), and Lab 4.3 will add the cache's.
+- Decision: one model, renamed `RunSettings` (`load_run_settings`), with the
+  new fields. `int_setting` takes an optional `maximum`, so `RETRY_MAX` above
+  3 is rejected (C4.2). `RETRY_MAX_DELAY` below `RETRY_BASE_DELAY` is
+  rejected. An invalid value ends the run with `Settings: ...`, as before.
+- Why: one place and one error path for every setting of a run; the name says
+  what it holds and needs no rename when the cache arrives.
+- Alternatives: a separate `RetrySettings` (another loader and error path);
+  keep the name `LoopSettings` (no longer describes it).
+- Code: `orchestration/settings.py`
+
+### DEC-239 A missing API key has its own exception
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T1) · Status: accepted
+- Basis: Required in effect (DEC-228: a missing key stops the run at once)
+- Context: `get_chat_model` raised `EnvironmentError`, which in Python is
+  `OSError`; DEC-220 makes `OSError` transient, so a missing key would be
+  retried 3 times.
+- Decision: `MissingApiKeyError(EnvironmentError)` in `llm_client.py`;
+  `classify_error` checks it before `OSError` and makes it
+  `permanent_config`.
+- Why: code that catches `EnvironmentError` still works, and the key is
+  never retried.
+- Alternatives: classify by the message text (fragile).
+- Code: `llm_client.py::MissingApiKeyError`,
+  `orchestration/error_handling.py::_POLICY`

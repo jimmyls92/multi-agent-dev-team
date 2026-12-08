@@ -6,13 +6,13 @@ DEC-172, DEC-180, DEC-190).
 
 import pytest
 
-from orchestration.settings import load_loop_settings
+from orchestration.settings import load_run_settings
 
 _VARIABLES = ("QA_MAX_ITERATIONS", "RUN_TIMEOUT", "LLM_TIMEOUT", "REFLECTION_MAX_ROUNDS")
 
 
 def test_ac_3_3_5_loop_settings_defaults():
-    settings = load_loop_settings({})
+    settings = load_run_settings({})
 
     assert settings.qa_max_iterations == 5
     assert settings.run_timeout == 1800
@@ -23,7 +23,7 @@ def test_ac_3_3_5_loop_settings_defaults():
 def test_ac_3_3_5_loop_settings_from_env():
     env = {"QA_MAX_ITERATIONS": "3", "RUN_TIMEOUT": "90", "LLM_TIMEOUT": "12", "REFLECTION_MAX_ROUNDS": "2"}
 
-    settings = load_loop_settings(env)
+    settings = load_run_settings(env)
 
     assert (settings.qa_max_iterations, settings.run_timeout) == (3, 90)
     assert (settings.llm_timeout, settings.reflection_max_rounds) == (12, 2)
@@ -33,4 +33,4 @@ def test_ac_3_3_5_loop_settings_from_env():
 @pytest.mark.parametrize("value", ["0", "x"])
 def test_ac_3_3_5_loop_settings_invalid(name, value):
     with pytest.raises(ValueError, match=name):
-        load_loop_settings({name: value})
+        load_run_settings({name: value})

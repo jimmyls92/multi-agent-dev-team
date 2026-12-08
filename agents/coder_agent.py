@@ -60,7 +60,7 @@ from llm_client import get_chat_model
 from memory import SlidingWindowBuffer, build_context, store_memory, store_outcome
 from orchestration.a2a import inbox, payload_model
 from orchestration.node_guard import guard_node
-from orchestration.settings import LoopSettings, load_loop_settings
+from orchestration.settings import RunSettings, load_run_settings
 from orchestration.state import (
     Bug,
     CoderResult,
@@ -643,7 +643,7 @@ class CoderRunContext:
             so every node of a run sees the same values (DEC-180, DEC-197).
     """
     window: SlidingWindowBuffer = field(default_factory=SlidingWindowBuffer)
-    settings: LoopSettings = field(default_factory=lambda: load_loop_settings(os.environ))
+    settings: RunSettings = field(default_factory=lambda: load_run_settings(os.environ))
 
 
 def _next_pending(tasks: list[TaskState]) -> TaskState | None:

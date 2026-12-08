@@ -25,6 +25,15 @@ load_dotenv()
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 
 
+class MissingApiKeyError(EnvironmentError):
+    """Raised when OPENROUTER_API_KEY is not set (DEC-239).
+
+    A subclass, so ``classify_error`` can tell it from an ``OSError`` (of
+    which ``EnvironmentError`` is an alias): a missing key is permanent,
+    an ``OSError`` is transient.
+    """
+
+
 def _require_api_key() -> str:
     """Returns the OpenRouter API key from the environment.
 
@@ -32,11 +41,12 @@ def _require_api_key() -> str:
         The value of OPENROUTER_API_KEY.
 
     Raises:
-        EnvironmentError: If OPENROUTER_API_KEY is not set in the environment.
+        MissingApiKeyError: If OPENROUTER_API_KEY is not set in the
+            environment.
     """
     api_key = os.getenv("OPENROUTER_API_KEY")
     if not api_key:
-        raise EnvironmentError(
+        raise MissingApiKeyError(
             "OPENROUTER_API_KEY is not set.\n"
             "Copy .env.example to .env and add your OpenRouter key."
         )

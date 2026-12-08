@@ -1,11 +1,11 @@
-"""Settings of the Coder-QA loop, read from the environment when a run starts (DEC-180).
+"""Settings of a run, read from the environment when it starts (DEC-180).
 
-Every value is an integer with a minimum of 1; timeouts are in seconds
-(DEC-190). ``int_setting`` is the shared reader, also used by the QA.
+Every value is an integer; timeouts and delays are in seconds (DEC-190).
+``int_setting`` is the shared reader, also used by the QA.
 
 Typical usage example:
 
-    settings = load_loop_settings(os.environ)
+    settings = load_run_settings(os.environ)
     limit = settings.qa_max_iterations
 """
 
@@ -13,9 +13,12 @@ from collections.abc import Mapping
 
 from pydantic import BaseModel, ConfigDict
 
+MAX_RETRIES = 3
+"""Most retries a call may make; C4.2 allows no more than three."""
 
-class LoopSettings(BaseModel):
-    """The validated settings of the Coder-QA loop.
+
+class RunSettings(BaseModel):
+    """The validated settings of a run.
 
     Attributes:
         qa_max_iterations: QA reviews allowed per task (C3.3, DEC-163).
@@ -24,6 +27,13 @@ class LoopSettings(BaseModel):
         llm_timeout: Seconds each LLM request may take (DEC-166).
         reflection_max_rounds: Improvement passes per submission to the QA
             (DEC-172).
+        retry_max: Retries a failing call may make, 0 to 3 (C4.2, DEC-220).
+        retry_base_delay: Seconds before the first retry; doubled on each
+            retry (DEC-221).
+        retry_max_delay: Most seconds any wait between attempts may take
+            (DEC-221, DEC-234).
+        breaker_cooldown: Seconds an open circuit waits before it half-opens
+            (C4.3, DEC-222).
     """
     model_config = ConfigDict(frozen=True)
 
@@ -31,22 +41,29 @@ class LoopSettings(BaseModel):
     run_timeout: int
     llm_timeout: int
     reflection_max_rounds: int
+    retry_max: int = MAX_RETRIES
+    retry_base_delay: int = 1
+    retry_max_delay: int = 8
+    breaker_cooldown: int = 30
 
 
-def int_setting(env: Mapping[str, str], name: str, default: int, minimum: int) -> int:
-    """Returns an integer setting, checked against its minimum.
+def int_setting(
+    env: Mapping[str, str], name: str, default: int, minimum: int, maximum: int | None = None
+) -> int:
+    """Returns an integer setting, checked against its bounds.
 
     Args:
         env: Environment variables.
         name: Variable to read.
         default: Value when the variable is unset.
         minimum: Lowest value allowed.
+        maximum: Highest value allowed; None for no upper bound.
 
     Returns:
         The variable's value as an integer, or ``default``.
 
     Raises:
-        ValueError: If the value is not an integer or is below ``minimum``;
+        ValueError: If the value is not an integer or is outside its bounds;
             the message names the variable.
     """
     raw = env.get(name, str(default))
@@ -56,6 +73,8 @@ def int_setting(env: Mapping[str, str], name: str, default: int, minimum: int) -
         raise ValueError(f"{name} must be an integer, got {raw!r}") from None
     if value < minimum:
         raise ValueError(f"{name} must be at least {minimum}, got {value}")
+    if maximum is not None and value > maximum:
+        raise ValueError(f"{name} must be at most {maximum}, got {value}")
     return value
 
 
@@ -74,8 +93,8 @@ def load_llm_timeout(env: Mapping[str, str]) -> int:
     return int_setting(env, "LLM_TIMEOUT", default=60, minimum=1)
 
 
-def load_loop_settings(env: Mapping[str, str]) -> LoopSettings:
-    """Returns the loop's settings from the environment, with defaults.
+def load_run_settings(env: Mapping[str, str]) -> RunSettings:
+    """Returns the run's settings from the environment, with defaults.
 
     Args:
         env: Environment variables, usually ``os.environ``.
@@ -86,9 +105,44 @@ def load_loop_settings(env: Mapping[str, str]) -> LoopSettings:
     Raises:
         ValueError: If any value is invalid; the message names its variable.
     """
-    return LoopSettings(
+    base_delay = int_setting(env, "RETRY_BASE_DELAY", default=1, minimum=1)
+    max_delay = int_setting(env, "RETRY_MAX_DELAY", default=8, minimum=1)
+    if max_delay < base_delay:
+        raise ValueError(
+            f"RETRY_MAX_DELAY must be at least RETRY_BASE_DELAY ({base_delay}), got {max_delay}"
+        )
+    return RunSettings(
         qa_max_iterations=int_setting(env, "QA_MAX_ITERATIONS", default=5, minimum=1),
         run_timeout=int_setting(env, "RUN_TIMEOUT", default=1800, minimum=1),
         llm_timeout=load_llm_timeout(env),
         reflection_max_rounds=int_setting(env, "REFLECTION_MAX_ROUNDS", default=1, minimum=1),
+        retry_max=int_setting(env, "RETRY_MAX", default=MAX_RETRIES, minimum=0, maximum=MAX_RETRIES),
+        retry_base_delay=base_delay,
+        retry_max_delay=max_delay,
+        breaker_cooldown=int_setting(env, "BREAKER_COOLDOWN", default=30, minimum=1),
+    )
+
+
+def timeout_warning(settings: RunSettings) -> str:
+    """Returns a warning when one LLM call with its retries can outlast the run (DEC-236).
+
+    The worst case of a call is every attempt reaching ``LLM_TIMEOUT`` plus
+    the longest wait before each retry.
+
+    Args:
+        settings: The run's settings.
+
+    Returns:
+        The warning text, or an empty string when the worst case fits in
+        ``RUN_TIMEOUT``.
+    """
+    attempts = settings.retry_max + 1
+    worst = settings.llm_timeout * attempts + settings.retry_max_delay * settings.retry_max
+    if worst <= settings.run_timeout:
+        return ""
+    return (
+        f"One LLM call with its retries can take up to {worst} s "
+        f"(LLM_TIMEOUT {settings.llm_timeout} s x {attempts} attempts + "
+        f"RETRY_MAX_DELAY {settings.retry_max_delay} s x {settings.retry_max} waits), "
+        f"more than RUN_TIMEOUT ({settings.run_timeout} s); the run may stop at its time limit."
     )

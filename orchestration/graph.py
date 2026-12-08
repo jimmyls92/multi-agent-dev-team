@@ -50,7 +50,7 @@ from agents.coder_agent import CoderRunContext, make_coder_node
 from agents.coder_reflection import make_reflect_node
 from agents.pm_agent import MAX_TASKS, make_pm_node
 from agents.qa_agent import Review, make_qa_node
-from orchestration.settings import LoopSettings, load_loop_settings
+from orchestration.settings import RunSettings, load_run_settings, timeout_warning
 from orchestration.state import ProjectState
 from orchestration.telemetry import RunTelemetry, current_telemetry
 
@@ -185,7 +185,7 @@ def out_of_time(state: ProjectState) -> dict:
     return {"tasks": tasks, "progress": [note]}
 
 
-def step_limit(settings: LoopSettings) -> int:
+def step_limit(settings: RunSettings) -> int:
     """Returns the most graph steps a run may take (DEC-180).
 
     Args:
@@ -344,9 +344,11 @@ def _run(
     """
     state = ProjectState(requirement=requirement)
     try:
-        settings = load_loop_settings(os.environ)
+        settings = load_run_settings(os.environ)
     except ValueError as exc:
         return _failed(state, f"Settings: {exc}")
+    if warning := timeout_warning(settings):  # DEC-236
+        logger.warning(warning)
     if telemetry.rates_error:  # DEC-212: no model is invoked with invalid rates
         return _failed(state, f"Rates: {telemetry.rates_error}")
     try:
