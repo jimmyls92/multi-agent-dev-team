@@ -58,6 +58,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from agents.llm_helpers import PYTHON_ENVIRONMENT, StructuredOutputError, structured_call
 from llm_client import get_chat_model
 from orchestration.a2a import A2AMessage, A2AProtocolError, inbox, payload_model, send
+from orchestration.error_handling import StructuredError
 from orchestration.node_guard import guard_node
 from orchestration.settings import int_setting
 from orchestration.state import (
@@ -1510,6 +1511,8 @@ async def run_qa(
             report = await asyncio.to_thread(
                 review_code, task, sources, tests, report, model, settings
             )
+    except StructuredError:
+        raise  # DEC-246: a call that failed for good is the guard's, not the Coder's fault
     except Exception as e:
         logger.exception("%s: QA step %r failed", task.task_id, step)
         report = _qa_failure(task, step, f"{type(e).__name__}: {e}")

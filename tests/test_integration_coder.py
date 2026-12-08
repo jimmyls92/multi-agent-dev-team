@@ -86,16 +86,18 @@ def test_ac_2_2_13_failed_task_then_next(isolated_run):
     assert final.error == ""
 
 
-def test_ac_2_2_14_fatal_error_ends_loop(isolated_run):
-    model = ScriptedChatModel(provider_down("API down"))
+def test_ac_2_2_14_failed_task_does_not_end_loop(isolated_run):
+    model = ScriptedChatModel(provider_down("API down") + successful_task())
 
     final = ProjectState.model_validate(
         build_coder_graph(model).invoke(two_task_state(), context=CoderRunContext())
     )
 
-    assert "API down" in final.error
-    assert [t.status for t in final.tasks] == ["failed", "pending"]
-    assert len(model.calls) == MAX_RETRIES + 1  # one call and its retries (DEC-233); task 2 never starts
+    # DEC-228: the failed call closes task 1 only; the loop goes on with task 2.
+    assert final.error == ""
+    assert [t.status for t in final.tasks] == ["failed", "done"]
+    assert "API down" in final.tasks[0].closed_reason
+    assert len(model.calls) == MAX_RETRIES + 1 + len(successful_task())
 
 
 def _demo_state() -> ProjectState:

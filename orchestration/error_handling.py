@@ -535,6 +535,31 @@ async def acall_resilient(
             return result
 
 
+Degradation = Literal["stop_run", "close_task", "skip"]
+
+
+def degrade(error: BaseException, node: str | None) -> Degradation:
+    """Returns what the run does when a node fails for good: the one table of DEC-228.
+
+    Args:
+        error: What the node raised; a ``StructuredError`` keeps its class,
+            anything else is classified (a bug of ours is ``unknown``).
+        node: Graph node: ``pm``, ``coder``, ``reflect`` or ``qa``; None
+            (a node outside the team graph) stops the run.
+
+    Returns:
+        ``stop_run`` for the PM, for a configuration failure (``permanent_config``)
+        of the Coder or the QA, and for an unknown node; ``skip`` for Reflect,
+        which is optional; ``close_task`` otherwise, so the run goes on with
+        the next task (C4.3, DEC-223).
+    """
+    if node == "reflect":
+        return "skip"
+    if node not in ("coder", "qa") or classify_error(error) == "permanent_config":
+        return "stop_run"
+    return "close_task"
+
+
 def model_key(model: object) -> str:
     """Returns the breaker key of a chat model: its model id (DEC-245).
 

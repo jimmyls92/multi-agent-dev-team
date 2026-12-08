@@ -53,7 +53,7 @@ def test_ac_3_3_44_guard_marks_task_in_progress_failed(caplog):
     assert update["error"] == "OSError: disk full"
     assert [t.status for t in update["tasks"]] == ["done", "failed", "pending"]
     assert update["tasks"][1].closed_reason == "Reflect error: OSError: disk full"
-    assert update["progress"] == ["Reflect: failed — OSError: disk full"]
+    assert update["progress"] == ["Reflect: failed (stop_run) — OSError: disk full"]
     [record] = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert "disk full" in record.getMessage() and record.exc_info is not None
 

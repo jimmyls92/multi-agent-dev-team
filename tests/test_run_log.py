@@ -94,14 +94,16 @@ def test_ac_4_1_18_failed_node_logged(isolated_run, log_dir):
     tracer = MemoryTracer()
     telemetry.callbacks.append(tracer)
     pm = ScriptedChatModel(_with_usage([_spec_reply(), _tasks_reply([_task_draft(1), _task_draft(2)])]), model_name="model-a")
-    coder = ScriptedChatModel(provider_down("API down"), model_name="model-a")
+    task_2 = successful_task("X = 1\n", "file_2.py") + [clean_evaluation(1)]
+    coder = ScriptedChatModel(provider_down("API down") + task_2, model_name="model-a")
 
     run(REQUIREMENT, pm_model=pm, coder_model=coder, qa_review=FakeQA({}), telemetry=telemetry)
 
     lines = _log(log_dir, telemetry.run_id)
     nodes = [line for line in lines if isinstance(line, NodeLine)]
-    assert [(n.node, n.status) for n in nodes] == [("pm", "ok"), ("coder", "error")]
-    assert len(tracer.spans()) == 2 and len(tracer.roots()) == 1
+    assert [(n.node, n.status) for n in nodes] == [
+        ("pm", "ok"), ("coder", "error"), ("coder", "ok"), ("reflect", "ok"), ("qa", "ok")]
+    assert len(tracer.spans()) == len(nodes) and len(tracer.roots()) == 1
 
 
 @pytest.mark.timeout(120)
@@ -135,12 +137,14 @@ def test_ac_4_1_25_task_closed_by_out_of_time(loop, monkeypatch, log_dir):
 
 def test_ac_4_1_25_task_closed_by_guard(isolated_run, log_dir):
     pm = ScriptedChatModel(_with_usage([_spec_reply(), _tasks_reply([_task_draft(1), _task_draft(2)])]), model_name="model-a")
-    coder = ScriptedChatModel(provider_down("API down"), model_name="model-a")
+    task_2 = successful_task("X = 1\n", "file_2.py") + [clean_evaluation(1)]
+    coder = ScriptedChatModel(provider_down("API down") + task_2, model_name="model-a")
 
     run(REQUIREMENT, pm_model=pm, coder_model=coder, qa_review=FakeQA({}))
 
     lines = _log(log_dir)
-    [closed] = [line for line in lines if isinstance(line, TaskClosedLine)]
+    closed, second = [line for line in lines if isinstance(line, TaskClosedLine)]
+    assert (second.task_id, second.status) == ("task_2", "done")
     assert (closed.task_id, closed.status, closed.reviews) == ("task_1", "failed", 0)
     assert "API down" in closed.closed_reason
     assert lines[lines.index(closed) - 1].status == "error"

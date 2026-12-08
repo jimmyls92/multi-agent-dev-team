@@ -4765,7 +4765,8 @@ A decision can mix bases; then each part states its own.
 - Why: the run ends quickly and with a clear report.
 - Alternatives: wait for the half-open probe (IMP-031).
 - Code: `orchestration/error_handling.py::CircuitBreaker.before_call`
-  (`StructuredError` with `retry_at`); closing the task is T4
+  (`StructuredError` with `retry_at`); the task closes through `degrade`
+  (`close_task`) in `orchestration/node_guard.py::guard_node`
 
 ### DEC-224 Response cache on disk with a configurable TTL
 - Date: 2026-12-08 · Area: Cost (Lab 4.3) · Status: accepted
@@ -4851,7 +4852,9 @@ A decision can mix bases; then each part states its own.
   non-zero exit code. The PM failing is always `error`.
 - Why: the user gets what was built and knows what is missing.
 - Alternatives: keep ending every run on any error.
-- Code: pending (Lab 4.2)
+- Code: `orchestration/error_handling.py::degrade`; `orchestration/node_guard.py::guard_node`,
+  `_failure_update`; `orchestration/graph.py::route_after_pass`; the result and the
+  report are T5
 
 ### DEC-229 Permanent errors do not open the breaker
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -5164,3 +5167,48 @@ A decision can mix bases; then each part states its own.
 - Alternatives: a fixed key per agent (one failing model would block another
   agent that shares nothing with it).
 - Code: `orchestration/error_handling.py::model_key`
+
+### DEC-246 The QA lets a call that failed for good reach the guard
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T4) · Status: accepted
+- Basis: Preferred; refines DEC-142 for DEC-228
+- Context: `run_qa` turned every exception into a `qa` issue (DEC-142), so a
+  dead MCP server or QA model sent the task back to the Coder as if its code
+  were wrong, spending the review limit on a failure the Coder cannot fix.
+- Decision: `run_qa` re-raises `StructuredError`; the node guard applies
+  `degrade` (`close_task`, or `stop_run` for `permanent_config`). Any other
+  exception (an invalid LLM output, a bug of ours) stays a `qa` issue. The
+  review step (`review_code`) keeps its own fallback "review unavailable",
+  since the failing tests are already in the report.
+- Why: the task closes with the real cause and the Coder is not blamed.
+- Alternatives: keep the `qa` issue (loops to the review limit).
+- Code: `agents/qa_agent.py::run_qa`
+
+### DEC-247 Reflect is skipped through a fallback the node guard calls
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T4) · Status: accepted
+- Basis: Preferred; applies DEC-228 to Reflect
+- Context: Reflect already degrades inside: an unavailable evaluation sends
+  v0 and a failed improvement restores the best version (DEC-196). Only an
+  exception that escapes (e.g. an `OSError` restoring files) reaches the
+  guard, and skipping Reflect still means sending a `review_request`.
+- Decision: `guard_node` takes `on_skip`; when `degrade` says `skip` it
+  builds the update. Reflect passes `skip_reflection`, which sends the
+  Coder's version as it is (version 0, no counts). If there is no fallback,
+  or it raises, the run stops.
+- Why: the decision stays in `degrade`; the node only says how to skip.
+- Alternatives: a `try` inside `reflect_node` (two places decide).
+- Code: `orchestration/node_guard.py::guard_node`,
+  `agents/coder_reflection.py::make_reflect_node` (`skip_reflection`,
+  `_send_for_review`)
+
+### DEC-248 A closed task keeps the class of its failure
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T4) · Status: accepted
+- Basis: Preferred
+- Context: the `task_closed` line and the final report (T5) need the class
+  of each failed task.
+- Decision: `TaskState.error_class` (empty when no call failed), next to
+  `closed_reason`; the span and the node line also get `error_class`,
+  `degradation` and `closed_reason`, and `task_closed` gets `error_class`.
+- Why: queryable and typed (C2.2); no parsing of the reason.
+- Alternatives: the class inside the text of `closed_reason`.
+- Code: `orchestration/state.py::TaskState`, `orchestration/tracing.py::SpanMetadata`,
+  `orchestration/run_log.py::NodeLine`, `TaskClosedLine`

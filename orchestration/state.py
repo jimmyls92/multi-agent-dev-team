@@ -295,6 +295,9 @@ class TaskState(TaskSpec):
         closed_reason: Why the task closed unapproved, e.g. "review limit
             reached" or "out of time"; empty while open or once done
             (DEC-198).
+        error_class: Class of the failure that closed the task (e.g.
+            ``transient``, ``circuit_open``); empty when no call failed
+            (DEC-228, DEC-248).
     """
     status: TaskStatus = "pending"
     result: CoderResult | None = None
@@ -303,6 +306,7 @@ class TaskState(TaskSpec):
     reviews: int = Field(default=0, ge=0)
     qa_report: QAReport | None = None
     closed_reason: str = ""
+    error_class: str = ""
 
 
 class ProjectState(BaseModel):

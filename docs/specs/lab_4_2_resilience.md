@@ -333,11 +333,11 @@ Tests in `tests/test_degradation.py`.
 
 - **Origin:** C4.3
 - **Verify:** integration — `test_ac_4_2_24_open_circuit_no_crash`
-- **Given** a three-task run where the Coder model fails for good during task
-  1 and task 2 (opening its breaker during task 2's calls) and the cool-down
-  is longer than the run
-- **When** task 3 starts
-- **Then** task 3's model is not invoked, task 3 closes `failed` with class
+- **Given** a four-task run where the Coder model fails for good during tasks
+  1 to 3 (one failed call each closes its task; the third opens the breaker)
+  and the cool-down is longer than the run
+- **When** task 4 starts
+- **Then** task 4's model is not invoked, task 4 closes `failed` with class
   `circuit_open`, the run returns normally with `partially_completed`, and
   no traceback-level log record comes from the graph
 
@@ -547,7 +547,7 @@ Task status: todo | map | in progress | review | done
   outside a run one default context keeps the breakers (DEC-240). Extra
   tests beyond the AC cover these three.
 
-### T3 — Wire every LLM, tool and MCP call · review
+### T3 — Wire every LLM, tool and MCP call · done (4fdcc28)
 
 - **Covers:** AC-4.2-16 to AC-4.2-21
 - **Map** (approved 2026-12-08): `resilient_model_call` (a `wrap_model_call`
@@ -566,11 +566,28 @@ Task status: todo | map | in progress | review | done
   swaps `default_sleep`). An invalid plan from `with_structured_output` is
   class `unknown` and is retried as a new call.
 
-### T4 — Degradation in the node guard · todo
+### T4 — Degradation in the node guard · review
 
 - **Covers:** AC-4.2-22 to AC-4.2-26
-- **Map:** `degrade` in `error_handling.py`, `node_guard.py`, the routers in
-  `graph.py`, Reflect's skip
+- **Map** (approved 2026-12-08): `degrade(error, node)` in
+  `error_handling.py`; `guard_node` applies it (`stop_run`, `close_task`,
+  `skip` through `on_skip`); `route_after_pass` goes to the next task when
+  the Coder closed its own; `run_qa` re-raises `StructuredError` (DEC-246);
+  Reflect's `skip_reflection` (DEC-247); `TaskState.error_class` and the
+  failure in the span, the node line and `task_closed` (DEC-248). AC-4.2-24
+  corrected to four tasks (one failed call closes a task; the third opens
+  the breaker).
+- **Run:** `pytest tests/test_degradation.py`
+- **Review notes:** `verification="none"` and `partially_completed`
+  (AC-4.2-23, AC-4.2-24) are asserted in T5, where they are made. A bug of
+  ours (`unknown`) in the Coder or the QA now closes its task instead of
+  stopping the run, as the table says; it keeps its traceback in the log. A
+  `StructuredError` is logged at ERROR without one. The T3 MCP breaker test
+  now expects `run_qa` to raise. Earlier tests that fixed "any node error
+  ends the run" (DEC-202) now follow the table: AC-2.2-7, AC-2.2-14 (renamed
+  `..._failed_task_does_not_end_loop`), AC-3.3-44 (Reflect raising is
+  skipped; the QA raising closes its task), AC-3.2-23 (`run_qa` raises
+  `StructuredError`), AC-4.1-18 and AC-4.1-25 (the run goes on to task 2).
 
 ### T5 — Results, verification and final report · todo
 

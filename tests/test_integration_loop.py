@@ -427,12 +427,15 @@ def test_ac_3_3_44_reflect_raises(loop, monkeypatch):
 
     monkeypatch.setattr(coder_reflection, "evaluate_version", broken)
 
-    final = run(REQUIREMENT, pm_model=_pm(_task_draft(1)), coder_model=ScriptedChatModel([]), qa_review=FakeQA({}))
+    qa = FakeQA({})
+    final = run(REQUIREMENT, pm_model=_pm(_task_draft(1)), coder_model=ScriptedChatModel([]), qa_review=qa)
 
-    assert final.error == "OSError: disk full"
-    assert [t.status for t in final.tasks] == ["failed", "pending"]
-    assert final.tasks[0].closed_reason == "Reflect error: OSError: disk full"
-    assert final.outcome == "unresolved"
+    # DEC-228, DEC-247: Reflect is optional; the Coder's version goes to the QA.
+    assert final.error == ""
+    assert [t.status for t in final.tasks] == ["done", "done"]
+    assert qa.calls == ["task_1", "task_2"]
+    assert final.tasks[0].reflection.high is None
+    assert final.outcome == "success"
 
 
 def test_ac_3_3_44_qa_raises(loop):
@@ -452,6 +455,8 @@ def test_ac_3_3_44_qa_raises(loop):
 
     final = run(REQUIREMENT, pm_model=_pm(_task_draft(1)), coder_model=ScriptedChatModel([]), qa_review=BrokenQA())
 
-    assert final.error == "RuntimeError: event loop is running"
-    assert [t.status for t in final.tasks] == ["failed", "pending"]
+    # DEC-228: a failure of the QA closes its task; the run goes on with the next.
+    assert final.error == ""
+    assert [t.status for t in final.tasks] == ["failed", "failed"]
+    assert final.tasks[0].closed_reason == "QA error: RuntimeError: event loop is running"
     assert final.outcome == "unresolved"

@@ -636,23 +636,69 @@ def make_reflect_node(
             # DEC-200: tests pass one fake for both; otherwise the larger evaluation model.
             model or coder_agent.get_chat_model(EVALUATION_MODEL),
         )
-        # A restored version may have removed files a discarded pass added.
-        files = {name: content for name, content in state.code.items()
-                 if (path := _resolved(name)) is not None and Path(path).is_file()}
-        files.update(_written_files(result))
-        review = task.reviews + 1
-        request = A2AMessage(
-            sender="coder",
-            receiver="qa",
-            intent="review_request",
-            payload={"task_id": task.task_id, "review": review, "limit": settings.qa_max_iterations},
-        )
-        return {
-            "tasks": _with_task(state.tasks, task.task_id, result=result, reflection=reflection),
-            "code": files,
-            "progress": [f"Reflect: {task.task_id} sends v{reflection.version} for review {review}."],
-            "error": "",
-            **send(state, request),
-        }
+        return _send_for_review(state, task, result, reflection, settings.qa_max_iterations)
 
-    return guard_node("Reflect", reflect_node, graph_node="reflect")  # DEC-202: the node never raises out of the graph
+    def skip_reflection(state: ProjectState, error: Exception, runtime: Runtime[CoderRunContext]) -> dict:
+        """Sends the Coder's version to the QA as it is, when Reflect fails (DEC-228, DEC-247).
+
+        Args:
+            state: The state Reflect started from.
+            error: What Reflect raised.
+            runtime: The run's runtime; its context holds the review limit.
+
+        Returns:
+            The same update as a Reflect run whose evaluation was
+            unavailable: version 0, no counts, a ``review_request``.
+
+        Raises:
+            RuntimeError: When there is no task to send or no context; the
+                guard then stops the run.
+        """
+        task = _reviewed_task(state)
+        if isinstance(task, str) or runtime.context is None:
+            raise RuntimeError(task if isinstance(task, str) else "Reflect: no run context")
+        update = _send_for_review(
+            state, task, task.result, Reflection(), runtime.context.settings.qa_max_iterations
+        )
+        update["progress"] = [f"Reflect: skipped ({type(error).__name__}: {error}); "
+                              f"{task.task_id} sends the Coder's version for review {task.reviews + 1}."]
+        return update
+
+    # DEC-202: the node never raises out of the graph; DEC-247: a failure skips Reflect.
+    return guard_node("Reflect", reflect_node, graph_node="reflect", on_skip=skip_reflection)
+
+
+def _send_for_review(
+    state: ProjectState, task: TaskState, result: CoderResult, reflection: Reflection, limit: int
+) -> dict:
+    """Returns the update that sends a version of the task to the QA (DEC-197).
+
+    Args:
+        state: Current state.
+        task: The task in progress.
+        result: The result of the version sent.
+        reflection: Its reflection record.
+        limit: ``QA_MAX_ITERATIONS``, carried by the request.
+
+    Returns:
+        Update with ``tasks``, ``code``, ``progress``, ``error`` and the
+        ``review_request`` in ``messages``.
+    """
+    # A restored version may have removed files a discarded pass added.
+    files = {name: content for name, content in state.code.items()
+             if (path := _resolved(name)) is not None and Path(path).is_file()}
+    files.update(_written_files(result))
+    review = task.reviews + 1
+    request = A2AMessage(
+        sender="coder",
+        receiver="qa",
+        intent="review_request",
+        payload={"task_id": task.task_id, "review": review, "limit": limit},
+    )
+    return {
+        "tasks": _with_task(state.tasks, task.task_id, result=result, reflection=reflection),
+        "code": files,
+        "progress": [f"Reflect: {task.task_id} sends v{reflection.version} for review {review}."],
+        "error": "",
+        **send(state, request),
+    }

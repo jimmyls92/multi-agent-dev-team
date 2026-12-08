@@ -35,6 +35,7 @@ from agents.qa_agent import (
     run_qa,
     write_tests,
 )
+from orchestration.error_handling import StructuredError
 from orchestration.state import QAReport, TaskCriterion, TaskSpec
 from tools.code_executor import PytestResult
 from tests.fakes import ScriptedChatModel, provider_down, tool_call_reply
@@ -391,26 +392,25 @@ async def test_ac_3_2_23_mcp_server_cannot_start(task, settings, coder_dir, tmp_
     monkeypatch.setattr(tools.mcp_client, "_server_parameters", lambda workspace: broken)
     model = ScriptedChatModel([_draft_reply(VALID_DRAFT)])
 
-    report = await _run_qa(task, model, settings, coder_dir, tmp_path / "server.log")
+    # DEC-246: a call that failed for good goes to the node guard, not into a qa issue.
+    with pytest.raises(StructuredError) as raised:
+        await _run_qa(task, model, settings, coder_dir, tmp_path / "server.log")
 
     assert model.calls == []
-    assert report.approved is False
-    [issue] = report.issues
-    assert (issue.source, issue.severity, issue.location) == ("qa", "High", "MCP read")
-    assert "FileNotFoundError" in issue.description
-    assert "no-such-python" in issue.description
+    assert (raised.value.error_class, raised.value.key) == ("transient", "mcp")
+    assert "FileNotFoundError" in raised.value.reason
+    assert "no-such-python" in raised.value.reason
 
 
 @pytest.mark.timeout(60)
 async def test_ac_3_2_23_model_raises(task, settings, coder_dir, tmp_path):
     model = ScriptedChatModel(provider_down("provider down"))
 
-    report = await _run_qa(task, model, settings, coder_dir, tmp_path / "server.log")
+    with pytest.raises(StructuredError) as raised:  # DEC-246
+        await _run_qa(task, model, settings, coder_dir, tmp_path / "server.log")
 
-    assert report.approved is False
-    [issue] = report.issues
-    assert (issue.source, issue.severity, issue.location) == ("qa", "High", "test writing")
-    assert "RuntimeError: provider down" in issue.description
+    assert raised.value.error_class == "unknown"
+    assert "RuntimeError: provider down" in raised.value.reason
 
 
 @pytest.mark.timeout(120)

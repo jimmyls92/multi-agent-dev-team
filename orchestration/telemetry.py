@@ -135,7 +135,7 @@ class RunTelemetry:
             status: ``ok``, or ``error`` when the node raised.
             started: ``time.monotonic()`` when the node started.
         """
-        fields = {k: v for k, v in metadata.items() if k not in ("task_status", "closed_reason")}
+        fields = {k: v for k, v in metadata.items() if k != "task_status"}
         self.log.write(NodeLine(run_id=self.run_id, status=status, **fields))
         task_id = metadata.get("task_id")
         if task_id:
@@ -154,6 +154,7 @@ class RunTelemetry:
         started = self._task_started.get(task.task_id)
         self.log.write(TaskClosedLine(
             run_id=self.run_id, task_id=task.task_id, status=task.status, closed_reason=task.closed_reason,
+            error_class=task.error_class,
             reviews=task.reviews, token_count=self._task_tokens.get(task.task_id, 0),
             duration_ms=(time.monotonic() - started) * 1000 if started is not None else 0.0,
         ))

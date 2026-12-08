@@ -20,7 +20,7 @@ import tools.mcp_client
 from agents.coder_agent import MAX_ITERATIONS, run_agent
 from agents.qa_agent import QASettings, run_qa
 from memory import SlidingWindowBuffer
-from orchestration.error_handling import current_resilience
+from orchestration.error_handling import StructuredError, current_resilience
 from orchestration.graph import run
 from orchestration.run_log import NodeLine, read_log
 from orchestration.telemetry import RunTelemetry
@@ -316,15 +316,17 @@ async def test_ac_4_2_20_mcp_breaker_opens(task, settings, coder_dir, tmp_path, 
         raise _mcp_down()
 
     monkeypatch.setattr(tools.mcp_client, "_read_files", down)
+    classes = []
     with make_resilience(FakeTime()).activate() as context:
         context.breaker("model-a")
-        reports = [await _run_qa(task, ScriptedChatModel([]), settings, coder_dir, tmp_path / f"s{k}.log")
-                   for k in range(4)]
+        for k in range(4):
+            with pytest.raises(StructuredError) as raised:  # DEC-246: the guard decides, not a QA issue
+                await _run_qa(task, ScriptedChatModel([]), settings, coder_dir, tmp_path / f"s{k}.log")
+            classes.append(raised.value.error_class)
 
     assert context.breaker("mcp").state == "open"
     assert context.breaker("model-a").state == "closed"
-    assert all(not r.approved and r.issues[0].location == "MCP read" for r in reports)
-    assert "circuit_open" in reports[-1].issues[0].description
+    assert classes == ["transient"] * 3 + ["circuit_open"]
 
 
 # --- AC-4.2-21 --------------------------------------------------------------

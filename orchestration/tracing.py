@@ -45,7 +45,11 @@ class SpanMetadata(BaseModel):
         tool_calls_by_name: Tool calls by name; None when there were none.
         tool_errors: Tool calls that returned an error; None when none did.
         task_status: ``done`` or ``failed`` on the QA span that closes a task.
-        closed_reason: Why a task closed ``failed``, on that same span.
+        closed_reason: Why a task closed ``failed``, on that same span or on
+            the span of a node whose failure closed it.
+        error_class: Class of the node's failure; None when it did not fail.
+        degradation: What the run did about it: ``stop_run``,
+            ``close_task`` or ``skip`` (DEC-228).
     """
     agent_name: str
     node: str
@@ -59,6 +63,8 @@ class SpanMetadata(BaseModel):
     tool_errors: int | None = None
     task_status: str | None = None
     closed_reason: str | None = None
+    error_class: str | None = None
+    degradation: str | None = None
 
 
 def new_run_id() -> str:
@@ -100,7 +106,7 @@ def make_span_metadata(
         duration_ms: Duration in milliseconds.
         **extra: Optional fields: ``retries``, ``task_id``, ``review_n``,
             ``tool_calls_by_name``, ``tool_errors``, ``task_status``,
-            ``closed_reason``.
+            ``closed_reason``, ``error_class``, ``degradation``.
 
     Returns:
         The validated metadata.

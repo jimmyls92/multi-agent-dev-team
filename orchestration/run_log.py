@@ -44,6 +44,9 @@ class NodeLine(_Line):
         status: ``error`` when the node raised and the guard stopped the run.
         tool_calls_by_name: Tool calls by name; absent when there were none.
         tool_errors: Tool calls that returned an error; absent when none did.
+        error_class: Class of the node's failure; absent when it did not fail.
+        degradation: ``stop_run``, ``close_task`` or ``skip`` (DEC-228).
+        closed_reason: Why the task this node closed ended ``failed``.
     """
     event: Literal["node"] = "node"
     run_id: str
@@ -58,6 +61,9 @@ class NodeLine(_Line):
     status: Literal["ok", "error"]
     tool_calls_by_name: dict[str, int] | None = None
     tool_errors: int | None = None
+    error_class: str | None = None
+    degradation: str | None = None
+    closed_reason: str | None = None
 
 
 class TaskClosedLine(_Line):
@@ -68,6 +74,7 @@ class TaskClosedLine(_Line):
         task_id: The task.
         status: ``done`` or ``failed``.
         closed_reason: Why it closed ``failed``; empty when ``done``.
+        error_class: Class of the failure that closed it; empty when none.
         reviews: QA reviews the task had.
         token_count: Tokens of all its node lines.
         duration_ms: Time from its first node to its closing; 0 if it never ran.
@@ -77,6 +84,7 @@ class TaskClosedLine(_Line):
     task_id: str
     status: Literal["done", "failed"]
     closed_reason: str = ""
+    error_class: str = ""
     reviews: int
     token_count: int
     duration_ms: float

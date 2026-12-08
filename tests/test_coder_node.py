@@ -204,7 +204,9 @@ def test_ac_2_2_7_fatal_error_in_state(isolated_run, caplog):
     assert task_1.status == "failed"
     assert task_1.result is None
     assert task_2.status == "pending"
-    assert "API down" in state.error
+    # DEC-228: a call that failed for good closes only its task; the run goes on.
+    assert state.error == ""
+    assert "API down" in task_1.closed_reason and task_1.error_class == "unknown"
     assert any("API down" in note for note in update["progress"])
     assert any(
         record.levelno == logging.ERROR and "API down" in record.getMessage()
