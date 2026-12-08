@@ -5117,7 +5117,7 @@ A decision can mix bases; then each part states its own.
 - Code: `orchestration/error_handling.py::CircuitBreaker.record_failure`
 
 ### DEC-243 Local tools retry infrastructure failures only, and have no breaker
-- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T3) · Status: accepted
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T3) · Status: superseded by DEC-255 (which errors retry; "no breaker" stands)
 - Basis: Preferred; applies DEC-220 to tools
 - Context: `call_resilient` always used a breaker and retried `unknown`
   errors. A local tool (read or write a file, run a script) has no remote
@@ -5320,7 +5320,10 @@ A decision can mix bases; then each part states its own.
   that ends with all closed clears the list. At the start, `load_suspects`
   validates the file with Pydantic and returns its keys when it is at most
   `MAX_AGE` (3600 s) old; a missing or old file is ignored silently, a broken
-  one with one WARNING, and the run never fails because of it. `suspect`
+  one with one WARNING, and the run never fails because of it. A time in the
+  future counts as expired. A key the run started `suspect` and never called
+  is written back under `suspect_since` with its original time, so a run that
+  stops early does not forget it (independent review, R1). `suspect`
   is a breaker state: calls keep their retries; a counted failure opens it at
   once, a success or a permanent error (the provider answers) closes it.
   Docker: the file must be on a volume and out of the image (Lab 4.4, C4.8).
@@ -5332,3 +5335,23 @@ A decision can mix bases; then each part states its own.
 - Code: `orchestration/breaker_memory.py`;
   `orchestration/error_handling.py::CircuitBreaker.start_suspect`,
   `RunResilience.start_suspect`; `orchestration/graph.py::_run`
+
+### DEC-255 A tool call that raises is retried like a model call
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, R1) · Status: accepted
+- Basis: Required (C4.2: retries on every LLM and tool call); supersedes the
+  retry policy of DEC-243
+- Context: DEC-243 retried only `transient` (`OSError`) in tools. The
+  assessor forces failures with generic exceptions (DEC-227); a tool that
+  raises `RuntimeError` ran once, which reads as a call without retries.
+- Decision: `dispatch_tool` retries `transient` and `unknown`, as model calls
+  do, up to `RETRY_MAX`, with a WARNING per retry and no breaker. Results are
+  not exceptions and never repeat (a failing script, an "Error ..." text).
+  Invalid arguments are rejected by Pydantic before the handler runs, so they
+  are not retried either. The lab's `read_file`/`write_file` and the QA's
+  `pytest` run turn their own failures into results; that stays (documented
+  in the README).
+- Why: one retry policy for every call the rubric names; a bug repeated 3
+  times costs milliseconds for a local tool.
+- Alternatives: keep `transient` only (risks C4.2 under a forced generic
+  failure); change the lab's tools to raise (touches Module 1 behaviour).
+- Code: `tools/handlers.py::_infrastructure_retried`

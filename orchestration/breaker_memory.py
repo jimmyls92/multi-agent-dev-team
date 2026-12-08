@@ -11,9 +11,10 @@ memory never makes a run fail.
 Typical usage example:
 
     path = memory_path(os.environ)
-    resilience.start_suspect(load_suspects(path))
+    suspects = load_suspects(path)
+    resilience.start_suspect(list(suspects))
     ...
-    save_open_breakers(path, resilience)
+    save_open_breakers(path, resilience, suspects)
 """
 
 import json
@@ -22,7 +23,7 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from orchestration.error_handling import RunResilience
 
@@ -46,11 +47,15 @@ class BreakerMemory(BaseModel):
     Attributes:
         saved_at: ``wall_clock()`` when the run ended.
         open: Keys (model ids, ``mcp``) whose breaker was open or half-open.
+        suspect_since: Keys a run started ``suspect`` and never called,
+            with the ``saved_at`` of the run that left them open; they keep
+            that time, so they expire as if never carried over.
     """
     model_config = ConfigDict(extra="forbid")
 
     saved_at: float
     open: list[str]
+    suspect_since: dict[str, float] = Field(default_factory=dict)
 
 
 def memory_path(environ: Mapping[str, str]) -> Path:
@@ -66,43 +71,53 @@ def memory_path(environ: Mapping[str, str]) -> Path:
     return path if path.is_absolute() else REPO_ROOT / path
 
 
-def load_suspects(path: Path) -> list[str]:
-    """Returns the keys a recent run left open, or none.
+def load_suspects(path: Path) -> dict[str, float]:
+    """Returns the keys a recent run left open, each with when it was left open.
 
     Args:
         path: The memory file.
 
     Returns:
-        The saved keys when the file exists, is valid and is at most
-        ``MAX_AGE`` seconds old; an empty list otherwise. A file that cannot
-        be read or validated logs one WARNING (DEC-254).
+        Each key not older than ``MAX_AGE`` seconds mapped to its time: the
+        file's ``saved_at`` for ``open``, its own time for
+        ``suspect_since``. Empty when the file is missing or cannot be read
+        or validated (one WARNING, DEC-254). A time in the future (a clock
+        that moved back, an edited file) counts as expired.
     """
     if not path.is_file():
-        return []
+        return {}
     try:
         memory = BreakerMemory.model_validate_json(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, ValidationError) as exc:
         logger.warning("Breaker memory %s ignored: cannot read it (%s)", path, type(exc).__name__)
-        return []
-    if wall_clock() - memory.saved_at > MAX_AGE:
-        logger.info("Breaker memory %s ignored: older than %g s", path, MAX_AGE)
-        return []
-    return memory.open
+        return {}
+    now = wall_clock()
+    times = {**memory.suspect_since, **{key: memory.saved_at for key in memory.open}}
+    fresh = {key: at for key, at in times.items() if 0 <= now - at <= MAX_AGE}
+    if len(fresh) < len(times):
+        logger.info("Breaker memory %s: %d key(s) ignored, older than %g s or dated in the future",
+                    path, len(times) - len(fresh), MAX_AGE)
+    return fresh
 
 
-def save_open_breakers(path: Path, resilience: RunResilience) -> None:
-    """Writes the keys whose breaker the run leaves open or half-open (DEC-254).
+def save_open_breakers(path: Path, resilience: RunResilience, suspects: Mapping[str, float]) -> None:
+    """Writes the keys whose breaker the run leaves open or half-open, and the untouched suspects (DEC-254).
 
     The file is always rewritten, so a run that ends with every breaker
-    closed clears the memory. Never raises: a failure logs a WARNING.
+    closed clears the memory. A key the run started ``suspect`` and never
+    called keeps its original time. Never raises: a failure logs a WARNING.
 
     Args:
         path: The memory file.
         resilience: The run's context, with its breakers.
+        suspects: What ``load_suspects`` returned at the start of the run.
     """
-    keys = sorted(key for key, breaker in resilience.breakers.items() if breaker.state in ("open", "half_open"))
+    states = {key: breaker.state for key, breaker in resilience.breakers.items()}
+    keys = sorted(key for key, state in states.items() if state in ("open", "half_open"))
+    untouched = {key: at for key, at in suspects.items() if states.get(key) == "suspect"}
+    memory = BreakerMemory(saved_at=wall_clock(), open=keys, suspect_since=untouched)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(BreakerMemory(saved_at=wall_clock(), open=keys).model_dump()), encoding="utf-8")
+        path.write_text(json.dumps(memory.model_dump()), encoding="utf-8")
     except OSError as exc:
         logger.warning("Breaker memory %s not saved: %s", path, exc)

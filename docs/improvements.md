@@ -504,3 +504,24 @@ each idea has a stable ID (`IMP-NNN`, never reused).
   incoherent values (`LLM_TIMEOUT x 4 + 7 <= RUN_TIMEOUT`, `QA_TEST_TIMEOUT <
   EXEC_TIMEOUT <= MAX_TIMEOUT`) with a clear message. D2 of the Lab 4.2
   proposal only guarantees that a backoff wait never passes the deadline.
+
+### IMP-033 Retry the memory's Chroma calls
+- Status: idea
+- Area: Resilience (Lab 4.2 review, finding 7)
+- Why: the Coder's memory queries and stores go to Chroma (`memory.py`)
+  without `call_resilient`. In Docker, Chroma is a separate service that can
+  answer late at start-up.
+- Rubric: C4.2 names LLM and tool calls, so no criterion is at risk; today a
+  Chroma failure is `unknown` and closes the task without a crash. Useful for
+  C4.8.
+- Notes: wrap the queries and stores with a `chroma` key (retries and a
+  breaker) before Lab 4.4.
+
+### IMP-034 A lock in the circuit breaker
+- Status: idea
+- Area: Resilience (Lab 4.2 review, finding 8)
+- Why: `CircuitBreaker` is updated from worker threads (`asyncio.to_thread`,
+  LangGraph) without a lock.
+- Rubric: C4.3; no risk while calls are sequential, as they are today.
+- Notes: add a `threading.Lock` around the state changes if calls ever run in
+  parallel.

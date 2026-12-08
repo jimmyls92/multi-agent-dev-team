@@ -7,6 +7,7 @@ the fake raises it where the real provider would.
 """
 
 import http.server
+import logging
 import threading
 
 import pytest
@@ -252,20 +253,23 @@ def test_ac_4_2_19_tool_retries(workspace, monkeypatch, caplog):
     assert "retry" not in " ".join(m for m in caplog.messages if "exec_python" in m)
 
 
-def test_ac_4_2_19_tool_permanent_error_not_retried(workspace, monkeypatch):
+def test_ac_4_2_19_tool_unexpected_error_retried(workspace, monkeypatch, caplog):
     calls = []
 
     def broken(**kwargs):
-        """Fails with a programming error, which is not an infrastructure failure."""
+        """Fails with a generic exception on every call."""
         calls.append(kwargs)
-        raise TypeError("bad handler")
+        raise RuntimeError("forced failure")
 
     monkeypatch.setitem(tools.handlers.TOOL_HANDLERS, "read_file", broken)
 
-    outcome = tools.handlers.dispatch_tool("read_file", {"path": "x.py"})
+    with caplog.at_level(logging.WARNING):
+        outcome = tools.handlers.dispatch_tool("read_file", {"path": "x.py"})
 
     assert outcome.observation.startswith("Error: tool 'read_file' failed")
-    assert len(calls) == 1
+    assert "unknown" in outcome.observation
+    assert len(calls) == 4
+    assert sum("read_file: retry" in m for m in caplog.messages) == 3
     assert "read_file" not in current_resilience().breakers
 
 

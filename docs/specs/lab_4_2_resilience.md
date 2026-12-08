@@ -311,7 +311,7 @@ Tests in `tests/test_degradation.py`.
 - **Given** every pair of node (`pm`, `coder`, `reflect`, `qa`) and class
   (`transient`, `unknown`, `circuit_open`, `deadline`, `permanent_request`,
   `permanent_config`)
-- **When** `degrade(error, node, task)` decides
+- **When** `degrade(error, node)` decides
 - **Then** `pm` is always `stop_run`; `reflect` is always `skip`;
   `permanent_config` in `coder` or `qa` is `stop_run`; every other pair is
   `close_task`. The parametrized cases are this table, written once in the
@@ -437,8 +437,8 @@ Tests in `tests/test_degradation.py`.
 - **Given** a Coder pass that writes a correct file and then fails for good
   with a transient error before `Finish`
 - **When** the run continues
-- **Then** Reflect does not run, the QA reviews the written file with real
-  tests and approves it, the task is `done` with `verification="approved"`,
+- **Then** Reflect does not run, the QA's review runs the written file in a
+  real subprocess and approves it, the task is `done` with `verification="approved"`,
   and the final report says "approved after a Coder failure"
 
 #### AC-4.2-33 — A degraded pass that writes nothing closes the task
@@ -647,13 +647,43 @@ Task status: todo | map | in progress | review | done
   the AC's path is changed to match), the README section "Retries, circuit
   breaker and degradation", the resilience variables in Setup, the
   resilience row of the tests table, the map's verticals V6 and V8.
-- **Run:** the AC's command; output in
-  `docs/evidence/lab_4_2/main_unreachable_provider.log`.
+- **Run:** the AC's command; `docs/evidence/lab_4_2/unreachable_provider.md`
+  explains the run and links its raw output
+  (`main_unreachable_provider.log`), run log and cost report.
 - **Review notes:** with every connection refused, the PM's first call stops
   the run, so the live run shows the retries and the clean stop, not the
   breaker opening; that is shown by the mocked tests.
 
+### R1 — Fixes from the independent review · done
+
+- **Covers:** findings 1 and 3 to 6 below
+- **Map** (approved by Claude on the user's delegation, 2026-12-08): tools
+  retry `unknown` too (DEC-255, supersedes part of DEC-243); the breakers'
+  memory keeps an untouched `suspect` key with its original time and
+  ignores times in the future (DEC-254 updated); README and AC wording.
+- **Run:** `pytest tests/test_resilient_calls.py tests/test_circuit_breaker.py`
+- **Review notes:** `test_ac_4_2_19_tool_permanent_error_not_retried` became
+  `..._tool_unexpected_error_retried` (a `RuntimeError` runs 4 times with 3
+  retry WARNINGs). Two tests added to AC-4.2-36: an untouched suspect is kept
+  and expires on its first time; a future time is ignored.
+
 ## Independent review
 
-- **Date:**
-- **Findings and triage:** fix (→ task R1) | discard (reason) | backlog (IMP-NNN)
+- **Date:** 2026-12-08 (agent given the spec, `docs/course_reference.txt` and
+  `git diff eba8c9a^`; full suite 460 passed, 8 skipped)
+- **Findings and triage** (classified by Claude on the user's delegation):
+  1. A tool that raises a generic exception was not retried (risk to C4.2):
+     **fix** in R1 (DEC-255).
+  2. The lab's file tools and the QA's `pytest` run turn their own failures
+     into results, so few real tool failures reach the retry: **document**
+     (README, DEC-255); changing the lab's tools is out of scope.
+  3. A key started `suspect` and never called was forgotten at the end of the
+     run: **fix** in R1.
+  4. A `saved_at` in the future never expired: **fix** in R1.
+  5. README said a `permanent_config` stops the run anywhere (Reflect skips):
+     **fix** in R1.
+  6. AC wording (`degrade` signature, "real tests" in AC-4.2-32, the evidence
+     files of AC-4.2-37): **fix** in R1.
+  7. Chroma calls of the memory are not retried: **backlog** (IMP-033).
+  8. The breaker has no lock across threads (harmless while the QA is
+     sequential): **backlog** (IMP-034).

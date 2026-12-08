@@ -390,7 +390,8 @@ def _run(
     # DEC-235, DEC-237: one registry of breakers per run; retries see the run's deadline.
     resilience = RunResilience(settings=settings, deadline=state.deadline)
     memory = breaker_memory.memory_path(os.environ)
-    resilience.start_suspect(breaker_memory.load_suspects(memory))  # DEC-235, DEC-254
+    suspects = breaker_memory.load_suspects(memory)
+    resilience.start_suspect(list(suspects))  # DEC-235, DEC-254
     try:
         with resilience.activate():
             # DEC-115: stream keeps the last state, which invoke would lose on the limit.
@@ -409,5 +410,5 @@ def _run(
     except GraphRecursionError:
         return _failed(ProjectState.model_validate(last), f"Run stopped: step limit of {limit} reached.")
     finally:
-        breaker_memory.save_open_breakers(memory, resilience)
+        breaker_memory.save_open_breakers(memory, resilience, suspects)
     return ProjectState.model_validate(last)

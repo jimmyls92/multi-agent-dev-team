@@ -167,8 +167,8 @@ LangSmith root trace (metadata `result`, `reason`, `tasks_done`,
 
 ### Retries, circuit breaker and degradation (Module 4, C4.2, C4.3)
 
-Every LLM call (PM, Coder, Reflect, QA), every tool call and the QA's MCP
-read go through one wrapper, `call_resilient` in
+Every LLM call (PM, Coder, Reflect, QA), every call of the Coder's tools
+(through `dispatch_tool`) and the QA's MCP read go through one wrapper, `call_resilient` in
 `orchestration/error_handling.py` (DEC-233). Model calls reach it through a
 `create_agent` middleware, so a retry repeats **that call only**, never the
 agent's loop; the SDK's own retries are off (`max_retries=0`, DEC-234).
@@ -176,8 +176,12 @@ agent's loop; the SDK's own retries are off (`max_retries=0`, DEC-234).
 - **Classes** (DEC-220, DEC-227): each failure gets one class from an
   explicit table. `transient` (timeouts, connection errors, 429, 5xx, MCP and
   OS errors) and `unknown` are retried; `permanent_request` (400, 422) and
-  `permanent_config` (401, 403, 404, a missing key) are not. Tool calls retry
-  only `transient`: a script that fails is a result, not an error.
+  `permanent_config` (401, 403, 404, a missing key) are not. A tool call is
+  retried when it raises (`transient` or `unknown`); a script that fails is a
+  result, not an error, and never repeats. The lab's `read_file` and
+  `write_file` turn their own disk errors into an "Error ..." text, and the
+  QA's `pytest` run reports a failed start as its status, so those reach the
+  agent as results (DEC-255).
 - **Retries** (DEC-221): at most `RETRY_MAX` (3) per call, waiting
   `RETRY_BASE_DELAY × 2^(n-1)` seconds capped at `RETRY_MAX_DELAY`, times a
   random jitter factor in [0.5, 1]; a `Retry-After` header replaces the wait.
@@ -196,8 +200,8 @@ agent's loop; the SDK's own retries are off (`max_retries=0`, DEC-234).
   `suspect`: its first call keeps all its retries, and if it fails the
   breaker opens at once (DEC-254).
 - **Degradation** (DEC-228): one table decides what a call that failed for
-  good does. In the PM, or a `permanent_config` anywhere, it **stops the
-  run** (`RESULT: error`). In Reflect it is **skipped**: the Coder's version
+  good does. In the PM, or a `permanent_config` in the Coder or the QA, it
+  **stops the run** (`RESULT: error`). In Reflect it is **skipped**: the Coder's version
   goes to the QA as it is (DEC-247). In the Coder or the QA it **closes only
   that task** (`failed`, with `error_class` and the reason) and the run goes
   on with the next one, ending `partially_completed`. A Coder pass that fails

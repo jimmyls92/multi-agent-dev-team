@@ -226,14 +226,14 @@ def _end_run_with_open_breaker(path, monkeypatch, saved_at: float = 1000.0) -> N
     monkeypatch.setattr(breaker_memory, "wall_clock", lambda: saved_at)
     with make_resilience(fake).activate() as first:
         _open(fake)
-    save_open_breakers(path, first)
+    save_open_breakers(path, first, {})
 
 
 def _next_run(path, monkeypatch, at: float) -> RunResilience:
     """Returns a new run's context, started at wall-clock ``at`` from the memory file, as ``run()`` builds it."""
     monkeypatch.setattr(breaker_memory, "wall_clock", lambda: at)
     context = make_resilience(FakeTime())
-    context.start_suspect(load_suspects(path))
+    context.start_suspect(list(load_suspects(path)))
     return context
 
 
@@ -291,3 +291,25 @@ def test_ac_4_2_35_run_saves_and_reads_memory(isolated_run, monkeypatch, caplog)
     assert any("model-a: closed -> suspect" in m for m in _transitions(caplog))
     assert any("model-a: suspect -> closed" in m for m in _transitions(caplog))
     assert BreakerMemory.model_validate_json(path.read_text(encoding="utf-8")).open == []
+
+
+def test_ac_4_2_36_untouched_suspect_is_kept(tmp_path, monkeypatch):
+    path = tmp_path / "breaker_state.json"
+    _end_run_with_open_breaker(path, monkeypatch, saved_at=1000.0)
+    monkeypatch.setattr(breaker_memory, "wall_clock", lambda: 1600.0)
+    suspects = load_suspects(path)
+    context = make_resilience(FakeTime())
+    context.start_suspect(list(suspects))
+
+    save_open_breakers(path, context, suspects)
+
+    assert load_suspects(path) == {"m": 1000.0}
+    monkeypatch.setattr(breaker_memory, "wall_clock", lambda: 1000.0 + 3601)
+    assert load_suspects(path) == {}
+
+
+def test_ac_4_2_36_future_time_ignored(tmp_path, monkeypatch):
+    path = tmp_path / "breaker_state.json"
+    _end_run_with_open_breaker(path, monkeypatch, saved_at=5000.0)
+
+    assert _next_run(path, monkeypatch, at=1000.0).breakers == {}

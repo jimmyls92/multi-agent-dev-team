@@ -301,12 +301,13 @@ class ToolOutcome(BaseModel):
 
 
 def _infrastructure_retried(name: str, call: Callable[[], T]) -> T:
-    """Returns the result of a tool call, retried only on infrastructure failures (DEC-220, DEC-243).
+    """Returns the result of a tool call, retried when it raises (DEC-220, DEC-255).
 
-    An ``OSError`` that escapes the tool is ``transient`` and retried; any
-    other failure is not. A tool's own result (a script that fails, an
+    An exception that escapes the tool is retried like a model call's:
+    ``transient`` (an ``OSError``) and ``unknown`` (anything unexpected), up
+    to ``RETRY_MAX`` times. A tool's own result (a script that fails, an
     "Error: ..." text) is not an exception, so it is never repeated. Local
-    tools have no breaker.
+    tools have no breaker (DEC-243).
 
     Args:
         name: Tool name, for the log.
@@ -318,7 +319,7 @@ def _infrastructure_retried(name: str, call: Callable[[], T]) -> T:
     Raises:
         StructuredError: When the call fails for good.
     """
-    return call_resilient(name, call, retryable=frozenset({"transient"}), breaker=False)
+    return call_resilient(name, call, breaker=False)  # DEC-255: transient and unknown
 
 
 def dispatch_tool(name: str, args: object) -> ToolOutcome:
