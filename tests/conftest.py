@@ -156,13 +156,17 @@ def _temporary_cost_reports(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _temporary_run_logs(tmp_path, monkeypatch):
-    """Points the run log of every test to ``tmp_path / "run_logs"``.
+    """Points the run log and the breakers' memory of every test to ``tmp_path``.
+
+    A breaker one test leaves open must not start the next test's run as
+    ``suspect`` (DEC-254).
 
     Args:
         tmp_path: Pytest's per-test temporary directory.
         monkeypatch: Pytest's monkeypatch fixture.
     """
     monkeypatch.setenv("RUN_LOG_DIR", str(tmp_path / "run_logs"))
+    monkeypatch.setenv("BREAKER_STATE_FILE", str(tmp_path / "breaker_state.json"))
 
 
 @pytest.fixture(autouse=True)

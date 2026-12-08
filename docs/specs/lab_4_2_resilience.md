@@ -621,12 +621,23 @@ Task status: todo | map | in progress | review | done
   tests and needs an LLM. The span of a handed-over pass records
   `degradation="to_review"`.
 
-### T7 — Suspect breakers across runs · todo
+### T7 — Suspect breakers across runs · done
 
 - **Covers:** AC-4.2-35, AC-4.2-36
-- **Map:** save and load of the breakers' state, `.gitignore`,
-  `.dockerignore`, the Docker volume note for Lab 4.4. If the spec runs long,
-  this task moves to the backlog (DEC-235) without touching any criterion
+- **Map** (approved by Claude on the user's delegation, 2026-12-08):
+  `orchestration/breaker_memory.py` (`memory_path`, `load_suspects`,
+  `save_open_breakers`); the `suspect` state in `CircuitBreaker`;
+  `RunResilience.start_suspect`; `_run` loads at the start and saves in a
+  `finally`; `BREAKER_STATE_FILE` in `.env.example` (DEC-254).
+- **Run:** `pytest tests/test_circuit_breaker.py -k "ac_4_2_3"`
+- **Review notes:** the file lives in `docs/run_logs/`, already ignored by
+  git, so `.gitignore` needs no change. There is no `.dockerignore` yet (the
+  Dockerfile is empty until Lab 4.4); excluding the file from the image and
+  mounting it on a volume is noted for Lab 4.4 (C4.8). Every test points
+  `BREAKER_STATE_FILE` at its `tmp_path` (`conftest.py`), so a breaker one
+  test opens never starts another as `suspect`. A third test,
+  `test_ac_4_2_35_run_saves_and_reads_memory`, checks the wiring through
+  `run()`.
 
 ### T8 — Live check and docs · todo
 

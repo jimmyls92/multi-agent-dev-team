@@ -50,6 +50,7 @@ from agents.coder_agent import CoderRunContext, make_coder_node
 from agents.coder_reflection import make_reflect_node
 from agents.pm_agent import MAX_TASKS, make_pm_node
 from agents.qa_agent import Review, make_qa_node
+from orchestration import breaker_memory
 from orchestration.error_handling import RunResilience
 from orchestration.settings import RunSettings, load_run_settings, timeout_warning
 from orchestration.state import ProjectState
@@ -388,6 +389,8 @@ def _run(
     limit = step_limit(settings)
     # DEC-235, DEC-237: one registry of breakers per run; retries see the run's deadline.
     resilience = RunResilience(settings=settings, deadline=state.deadline)
+    memory = breaker_memory.memory_path(os.environ)
+    resilience.start_suspect(breaker_memory.load_suspects(memory))  # DEC-235, DEC-254
     try:
         with resilience.activate():
             # DEC-115: stream keeps the last state, which invoke would lose on the limit.
@@ -405,4 +408,6 @@ def _run(
                 telemetry.annotate_root(ProjectState.model_validate(last))
     except GraphRecursionError:
         return _failed(ProjectState.model_validate(last), f"Run stopped: step limit of {limit} reached.")
+    finally:
+        breaker_memory.save_open_breakers(memory, resilience)
     return ProjectState.model_validate(last)

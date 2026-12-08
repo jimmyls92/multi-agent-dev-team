@@ -1,22 +1,29 @@
 """Tests of the circuit breaker and its per-run registry (Lab 4.2, T2).
 
 Covers spec `lab_4_2_resilience` AC-4.2-10 to AC-4.2-15 (DEC-222, DEC-223,
-DEC-226, DEC-229, DEC-235, DEC-240..DEC-242). Time is fake: the cool-down
-passes by moving ``FakeTime.now``.
+DEC-226, DEC-229, DEC-235, DEC-240..DEC-242) and, from T7, AC-4.2-35 and
+AC-4.2-36 (the breakers' memory across runs, DEC-254). Time is fake: the
+cool-down passes by moving ``FakeTime.now``; the memory's wall clock is
+replaced in ``orchestration.breaker_memory``.
 """
 
 import logging
+import os
 
 import openai
 import pytest
 
+from orchestration import breaker_memory
+from orchestration.breaker_memory import BreakerMemory, load_suspects, save_open_breakers
 from orchestration.error_handling import (
+    RunResilience,
     StructuredError,
     call_resilient,
     current_resilience,
     reset_default_resilience,
 )
 from tests.resilience_helpers import FakeTime, FlakyCall, make_resilience, status_error, transient
+from tests.test_degradation import _down, _passes, _team
 
 
 def _fail(key: str, error: Exception | None = None) -> FlakyCall:
@@ -202,3 +209,85 @@ def test_ac_4_2_15_default_context_outside_a_run():
     reset_default_resilience()
 
     assert current_resilience() is not first
+
+
+# --- AC-4.2-35 and AC-4.2-36: memory across runs (DEC-235, DEC-254) ---------
+
+
+def _end_run_with_open_breaker(path, monkeypatch, saved_at: float = 1000.0) -> None:
+    """Runs a context that opens the breaker of ``m`` and saves the memory, as ``run()`` does at its end.
+
+    Args:
+        path: The memory file.
+        monkeypatch: Pytest's monkeypatch fixture.
+        saved_at: Wall-clock time of the end of the run.
+    """
+    fake = FakeTime()
+    monkeypatch.setattr(breaker_memory, "wall_clock", lambda: saved_at)
+    with make_resilience(fake).activate() as first:
+        _open(fake)
+    save_open_breakers(path, first)
+
+
+def _next_run(path, monkeypatch, at: float) -> RunResilience:
+    """Returns a new run's context, started at wall-clock ``at`` from the memory file, as ``run()`` builds it."""
+    monkeypatch.setattr(breaker_memory, "wall_clock", lambda: at)
+    context = make_resilience(FakeTime())
+    context.start_suspect(load_suspects(path))
+    return context
+
+
+@pytest.mark.parametrize("second_call_fails", [True, False])
+def test_ac_4_2_35_suspect_next_run(tmp_path, monkeypatch, caplog, second_call_fails):
+    path = tmp_path / "breaker_state.json"
+    _end_run_with_open_breaker(path, monkeypatch)
+    caplog.clear()
+
+    with caplog.at_level(logging.WARNING):
+        context = _next_run(path, monkeypatch, at=1000.0 + 600)
+        with context.activate():
+            call = FlakyCall(always=transient()) if second_call_fails else FlakyCall()
+            if second_call_fails:
+                with pytest.raises(StructuredError):
+                    call_resilient("m", call)
+            else:
+                assert call_resilient("m", call) == "ok"
+
+    assert [m for m in _transitions(caplog) if "suspect" in m][0].startswith("breaker m: closed -> suspect")
+    assert len([m for m in _transitions(caplog) if "closed -> suspect" in m]) == 1
+    if second_call_fails:
+        assert call.calls == 4
+        assert context.breaker("m").state == "open"
+        assert any("suspect -> open" in m for m in _transitions(caplog))
+    else:
+        assert call.calls == 1 and context.breaker("m").state == "closed"
+
+
+def test_ac_4_2_36_stale_state_ignored(tmp_path, monkeypatch, caplog):
+    path = tmp_path / "breaker_state.json"
+    _end_run_with_open_breaker(path, monkeypatch, saved_at=1000.0)
+    assert _next_run(path, monkeypatch, at=1000.0 + 2 * 3600).breaker("m").state == "closed"
+
+    path.write_text("{not json", encoding="utf-8")
+    with caplog.at_level(logging.WARNING):
+        assert _next_run(path, monkeypatch, at=1000.0).breaker("m").state == "closed"
+    assert len([r for r in caplog.records if r.levelno == logging.WARNING and "Breaker memory" in r.getMessage()]) == 1
+
+    path.unlink()
+    assert _next_run(path, monkeypatch, at=1000.0).breakers == {}
+
+
+@pytest.mark.timeout(120)
+def test_ac_4_2_35_run_saves_and_reads_memory(isolated_run, monkeypatch, caplog):
+    monkeypatch.setenv("BREAKER_COOLDOWN", "3600")
+    _team(_down() * 3, tasks=4)
+    path = breaker_memory.memory_path(os.environ)
+    assert BreakerMemory.model_validate_json(path.read_text(encoding="utf-8")).open == ["model-a"]
+
+    with caplog.at_level(logging.WARNING):
+        state, *_ = _team(_passes(1, 2))
+
+    assert [t.status for t in state.tasks] == ["done", "done"]
+    assert any("model-a: closed -> suspect" in m for m in _transitions(caplog))
+    assert any("model-a: suspect -> closed" in m for m in _transitions(caplog))
+    assert BreakerMemory.model_validate_json(path.read_text(encoding="utf-8")).open == []

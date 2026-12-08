@@ -5004,7 +5004,7 @@ A decision can mix bases; then each part states its own.
   next run half-open (risks C4.2); no memory across runs (simpler, slower to
   detect a provider that is still down).
 - Code: registry per run in `orchestration/graph.py::_run`; the `suspect`
-  start is pending (T7)
+  start in DEC-254 (T7)
 
 ### DEC-236 Timeouts: only the backoff respects the run's deadline, plus a start-up warning
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -5307,3 +5307,28 @@ A decision can mix bases; then each part states its own.
   `agents/coder_agent.py::make_coder_node.hand_over`;
   `orchestration/graph.py::route_after_pass`;
   `orchestration/state.py::TaskState.coder_failure`, `_task_rows`
+
+### DEC-254 The breakers' memory is a small JSON file with a wall-clock time
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T7) · Status: accepted
+- Basis: Preferred; implements DEC-235
+- Context: DEC-235 starts as `suspect` the breakers a recent run left open;
+  the monotonic clock of the breakers does not survive a process.
+- Decision: at the end of every run (also after an error or the step limit),
+  `save_open_breakers` rewrites `BREAKER_STATE_FILE` (default
+  `docs/run_logs/breaker_state.json`, ignored by git) with `saved_at`
+  (`time.time()`) and the keys whose breaker is `open` or `half_open`; a run
+  that ends with all closed clears the list. At the start, `load_suspects`
+  validates the file with Pydantic and returns its keys when it is at most
+  `MAX_AGE` (3600 s) old; a missing or old file is ignored silently, a broken
+  one with one WARNING, and the run never fails because of it. `suspect`
+  is a breaker state: calls keep their retries; a counted failure opens it at
+  once, a success or a permanent error (the provider answers) closes it.
+  Docker: the file must be on a volume and out of the image (Lab 4.4, C4.8).
+- Why: the file is external input, so it is validated; the wall clock is the
+  only one two processes share; a fixed age keeps an old outage from slowing a
+  run days later.
+- Alternatives: keep the memory in Chroma (a service for 1 line of state);
+  save `opened_at` per key (more detail than the fixed age needs).
+- Code: `orchestration/breaker_memory.py`;
+  `orchestration/error_handling.py::CircuitBreaker.start_suspect`,
+  `RunResilience.start_suspect`; `orchestration/graph.py::_run`

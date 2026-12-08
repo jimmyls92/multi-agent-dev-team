@@ -13,8 +13,10 @@ model call through it (DEC-233).
 Each key (a model id, ``mcp``) has a ``CircuitBreaker`` (C4.3, DEC-222): it
 opens after ``FAILURE_THRESHOLD`` consecutive calls that failed after their
 retries, fails every call at once while open, half-opens after
-``BREAKER_COOLDOWN`` and lets one probe attempt decide. Every change of
-state is logged at WARNING.
+``BREAKER_COOLDOWN`` and lets one probe attempt decide. A breaker the last
+run left open starts ``suspect``: its first failed call opens it at once
+(DEC-235, ``orchestration.breaker_memory``). Every change of state is logged
+at WARNING.
 
 The run's settings, deadline, clock, sleep and random source live in a
 ``RunResilience`` held in a context variable (DEC-237), so callers do not
@@ -49,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-BreakerState = Literal["closed", "open", "half_open"]
+BreakerState = Literal["closed", "open", "half_open", "suspect"]
 
 FAILURE_THRESHOLD = 3
 """Consecutive failed calls that open a breaker; fixed by C4.3 (DEC-226)."""
@@ -183,8 +185,10 @@ class CircuitBreaker:
         key: The model id or ``mcp`` it protects.
         cooldown: Seconds it stays open before it half-opens.
         clock: Monotonic clock in seconds.
-        state: ``closed`` (calls run), ``open`` (calls fail at once) or
-            ``half_open`` (the next call is a single-attempt probe).
+        state: ``closed`` (calls run), ``open`` (calls fail at once),
+            ``half_open`` (the next call is a single-attempt probe) or
+            ``suspect`` (left open by the last run: calls run with their
+            retries, and the first failed call opens it, DEC-235).
         failures: Consecutive failed calls while closed.
         opened_at: Clock value when it last opened.
         last_reason: The error of the last failed call.
@@ -237,19 +241,30 @@ class CircuitBreaker:
             self._move("half_open", "cool-down over; the next call is a probe")
         return self.state == "half_open"
 
+    def start_suspect(self, why: str) -> None:
+        """Marks a closed breaker as left open by the last run (DEC-235).
+
+        Args:
+            why: The cause, for the WARNING.
+        """
+        if self.state == "closed":
+            self._move("suspect", why)
+
     def record_success(self) -> None:
         """Counts a call that answered: the count goes to 0 and the circuit closes."""
         self.failures = 0
         if self.state != "closed":
-            self._move("closed", "the probe succeeded")
+            self._move("closed", "the probe succeeded" if self.state == "half_open" else "the call succeeded")
 
     def record_failure(self, error_class: ErrorClass, reason: str) -> None:
         """Counts a call that failed for good, by its class (DEC-226, DEC-229).
 
         Only ``transient`` and ``unknown`` count. A ``deadline`` or a
         ``circuit_open`` says nothing about the provider and changes nothing
-        (DEC-242); a permanent error during the probe shows the provider
-        answers, so it closes the circuit (DEC-241).
+        (DEC-242); a permanent error during the probe, or on a ``suspect``
+        breaker, shows the provider answers, so it closes the circuit
+        (DEC-241). A counted failure on a ``suspect`` breaker opens it at
+        once (DEC-235).
 
         Args:
             error_class: The class of the call's failure.
@@ -258,12 +273,16 @@ class CircuitBreaker:
         if error_class in ("deadline", "circuit_open"):
             return
         if error_class not in RETRYABLE:
-            if self.state == "half_open":
-                self._move("closed", f"the probe reached the provider ({error_class})")
+            if self.state in ("half_open", "suspect"):
+                who = "the probe" if self.state == "half_open" else "the call"
+                self._move("closed", f"{who} reached the provider ({error_class})")
             return
         self.last_reason = reason
         if self.state == "half_open":
             self._open("the probe failed")
+            return
+        if self.state == "suspect":  # DEC-235: the provider is still down; no need for 3 calls
+            self._open("the first call failed after the last run left it open")
             return
         self.failures += 1
         if self.failures >= FAILURE_THRESHOLD:
@@ -319,6 +338,15 @@ class RunResilience:
             yield self
         finally:
             _current.reset(token)
+
+    def start_suspect(self, keys: list[str]) -> None:
+        """Starts the breakers of the keys the last run left open as ``suspect`` (DEC-235).
+
+        Args:
+            keys: Model ids or ``mcp``.
+        """
+        for key in keys:
+            self.breaker(key).start_suspect("the last run left it open")
 
     def backoff(self, retry: int) -> float:
         """Returns the computed wait before a retry: exponential, capped, with jitter (DEC-221).
