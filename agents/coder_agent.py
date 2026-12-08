@@ -58,8 +58,8 @@ import tools.handlers
 from agents.llm_helpers import PYTHON_ENVIRONMENT
 from llm_client import get_chat_model
 from memory import SlidingWindowBuffer, build_context, store_memory, store_outcome
-from orchestration.a2a import inbox, payload_model
-from orchestration.error_handling import call_resilient, model_key, resilient_model_call
+from orchestration.a2a import A2AMessage, inbox, payload_model, send
+from orchestration.error_handling import call_resilient, classify_error, model_key, resilient_model_call
 from orchestration.node_guard import guard_node
 from orchestration.settings import RunSettings, load_run_settings
 from orchestration.state import (
@@ -945,11 +945,25 @@ def _written_files(result: CoderResult) -> dict[str, str]:
     Returns:
         File path relative to the workspace mapped to its content on disk.
     """
+    return _files_on_disk([step.action_input.get("path") for step in result.steps
+                           if step.action == "write_file" and not step.rejected and step.action_input])
+
+
+def _files_on_disk(paths: Sequence[object]) -> dict[str, str]:
+    """Returns the content on disk of the given written paths (DEC-106, DEC-252).
+
+    A path that does not resolve inside the workspace or is not a file is
+    left out; one that cannot be read as text is skipped with a warning.
+
+    Args:
+        paths: Paths as the model sent them to ``write_file``.
+
+    Returns:
+        File path relative to the workspace mapped to its content on disk.
+    """
     files = {}
-    for step in result.steps:
-        if step.action != "write_file" or step.rejected or not step.action_input:
-            continue
-        path = _resolved(step.action_input.get("path"))
+    for raw in paths:
+        path = _resolved(raw)
         if path is None or not Path(path).is_file():
             continue
         relative = Path(path).relative_to(tools.handlers.CODER_WORKSPACE_DIR).as_posix()
@@ -1020,6 +1034,8 @@ def make_coder_node(
         The node: it takes the state and the run's runtime and returns a
         partial update.
     """
+    # DEC-252: paths written by the node's current pass; hand_over reads them if it raises.
+    last_writes: list[str] = []
 
     def coder_node(state: ProjectState, runtime: Runtime[CoderRunContext]) -> dict:
         """Runs one pass of the current task and records its result and code.
@@ -1031,8 +1047,9 @@ def make_coder_node(
             state: Current state; reads ``tasks``, ``spec`` and ``code``.
             runtime: The run's runtime; its context holds the window.
 
-        Never raises: ``guard_node`` turns a fatal error into the task
-        failed and ``error``, which ends the run (DEC-202).
+        Never raises: ``guard_node`` applies ``degrade`` to a failure
+        (DEC-202, DEC-228); a pass that wrote files before failing goes to
+        the QA through ``hand_over`` (DEC-253).
 
         Returns:
             Update with ``tasks``, ``code``, ``progress`` and ``error``;
@@ -1040,6 +1057,7 @@ def make_coder_node(
             and ``error`` are returned when no task is pending or the run
             has no context.
         """
+        last_writes.clear()
         task = current_task(state)
         if task is None:
             error = "Coder Agent: no pending task to run."
@@ -1050,7 +1068,11 @@ def make_coder_node(
             return {"progress": [error], "error": error}
 
         prompt, started = _pass_prompt(state, task)
-        result = run_agent(prompt, runtime.context.window, model)
+        token = tools.handlers.current_writes.set(last_writes)  # DEC-252
+        try:
+            result = run_agent(prompt, runtime.context.window, model)
+        finally:
+            tools.handlers.current_writes.reset(token)
         if close_tasks:
             status = "done" if result.status == "success" else "failed"  # DEC-101
             finished = f"Coder Agent: {task.task_id} {status}. File: {result.main_file or 'none'}."
@@ -1077,8 +1099,49 @@ def make_coder_node(
         current = [task for task in state.tasks if task.status == "in_progress"]
         return current[0] if current and not close_tasks else _next_pending(state.tasks)
 
+    def hand_over(state: ProjectState, error: Exception, runtime: Runtime[CoderRunContext]) -> dict | None:
+        """Sends the files of a pass that failed before ``Finish`` to the QA (DEC-231, DEC-253).
+
+        Only in the team graph and only when the pass wrote at least one
+        file that is still on disk. The task stays ``in_progress`` without
+        a result, so the router sends it to the QA and skips Reflect.
+
+        Args:
+            state: The state the pass started from.
+            error: What the pass raised.
+            runtime: The run's runtime; its context holds the review limit.
+
+        Returns:
+            Update with ``tasks``, ``code``, ``progress``, ``error`` and the
+            ``review_request``; None when there is nothing to review, so
+            the task closes ``failed``.
+        """
+        task = current_task(state)
+        files = _files_on_disk(last_writes)
+        if close_tasks or task is None or runtime.context is None or not files:
+            return None
+        failure = classify_error(error)
+        review = task.reviews + 1
+        request = A2AMessage(
+            sender="coder",
+            receiver="qa",
+            intent="review_request",
+            payload={"task_id": task.task_id, "review": review,
+                     "limit": runtime.context.settings.qa_max_iterations},
+        )
+        note = (f"Coder Agent: {task.task_id} pass failed ({failure}: {error}); "
+                f"its files {', '.join(files)} go to review {review} as they are.")
+        return {
+            "tasks": _with_task(state.tasks, task.task_id, status="in_progress", result=None,
+                                coder_failure=failure),
+            "code": {**state.code, **files},
+            "progress": [note],
+            "error": "",
+            **send(state, request),
+        }
+
     # DEC-202: the node never raises out of the graph; a fatal error fails its task.
-    return guard_node("Coder Agent", coder_node, task_of=current_task, graph_node="coder")
+    return guard_node("Coder Agent", coder_node, task_of=current_task, graph_node="coder", on_close=hand_over)
 
 
 MAX_ITERATIONS_MESSAGE = (

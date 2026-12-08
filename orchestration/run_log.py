@@ -45,7 +45,8 @@ class NodeLine(_Line):
         tool_calls_by_name: Tool calls by name; absent when there were none.
         tool_errors: Tool calls that returned an error; absent when none did.
         error_class: Class of the node's failure; absent when it did not fail.
-        degradation: ``stop_run``, ``close_task`` or ``skip`` (DEC-228).
+        degradation: ``stop_run``, ``close_task``, ``skip`` or
+            ``to_review`` (DEC-228, DEC-253).
         closed_reason: Why the task this node closed ended ``failed``.
     """
     event: Literal["node"] = "node"

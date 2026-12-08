@@ -109,23 +109,26 @@ def route_after_coder(state: ProjectState) -> str:
 
 
 def route_after_pass(state: ProjectState) -> str:
-    """Returns the node after a Coder pass in the team graph: reflect, the next task or END.
+    """Returns the node after a Coder pass in the team graph: reflect, the QA, the next task or END.
 
     Args:
         state: State after the Coder's step.
 
     Returns:
         ``END`` on error; ``OUT_OF_TIME_NODE`` once the deadline has
-        passed; ``REFLECT_NODE`` while a task is in progress; when the
-        Coder closed its task, Reflect and the QA are skipped (DEC-228):
-        ``CODER_NODE`` while a task is pending, ``END`` otherwise.
+        passed; ``REFLECT_NODE`` while a task is in progress, or
+        ``QA_NODE`` when its pass failed after writing files and has no
+        result to reflect on (DEC-231, DEC-253); when the Coder closed its
+        task, Reflect and the QA are skipped (DEC-228): ``CODER_NODE`` while
+        a task is pending, ``END`` otherwise.
     """
     if state.error:
         return END
     if _out_of_time(state):
         return OUT_OF_TIME_NODE
-    if any(task.status == "in_progress" for task in state.tasks):
-        return REFLECT_NODE
+    current = next((task for task in state.tasks if task.status == "in_progress"), None)
+    if current is not None:
+        return REFLECT_NODE if current.result is not None else QA_NODE
     return CODER_NODE if any(task.status == "pending" for task in state.tasks) else END
 
 
@@ -266,7 +269,8 @@ def build_graph(
     builder.add_node(OUT_OF_TIME_NODE, out_of_time)
     builder.add_edge(START, PM_NODE)
     builder.add_conditional_edges(PM_NODE, route_after_pm, [CODER_NODE, OUT_OF_TIME_NODE, END])
-    builder.add_conditional_edges(CODER_NODE, route_after_pass, [REFLECT_NODE, CODER_NODE, OUT_OF_TIME_NODE, END])
+    builder.add_conditional_edges(CODER_NODE, route_after_pass,
+                                  [REFLECT_NODE, QA_NODE, CODER_NODE, OUT_OF_TIME_NODE, END])
     builder.add_conditional_edges(REFLECT_NODE, route_after_reflect, [QA_NODE, OUT_OF_TIME_NODE, END])
     builder.add_conditional_edges(QA_NODE, route_after_qa, [CODER_NODE, OUT_OF_TIME_NODE, END])
     builder.add_edge(OUT_OF_TIME_NODE, END)

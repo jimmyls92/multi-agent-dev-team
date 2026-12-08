@@ -306,6 +306,9 @@ class TaskState(TaskSpec):
             (its tests pass), ``rejected`` (they ran and failed),
             ``unverified`` (the QA could not review it) or ``none`` (never
             reviewed) (DEC-232, DEC-250).
+        coder_failure: The class of the last Coder pass that failed after
+            writing files, whose files went to the QA as they were; empty
+            when no pass did (DEC-231, DEC-253).
     """
     status: TaskStatus = "pending"
     result: CoderResult | None = None
@@ -316,6 +319,7 @@ class TaskState(TaskSpec):
     closed_reason: str = ""
     error_class: str = ""
     verification: Verification = "none"
+    coder_failure: str = ""
 
 
 class RunFiles(BaseModel):
@@ -429,6 +433,8 @@ def _task_rows(task: TaskState) -> list[str]:
         issues (or "no issue reported").
     """
     if task.status == "done":
+        if task.coder_failure:  # DEC-231: the QA's tests approved files of a pass that failed
+            return [f"  {task.task_id} — done (approved after a Coder failure: {task.coder_failure})"]
         return [f"  {task.task_id} — done (approved by the QA)"]
     if task.status == "pending":
         return [f"  {task.task_id} — not attempted"]

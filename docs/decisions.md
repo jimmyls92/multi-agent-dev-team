@@ -4916,7 +4916,7 @@ A decision can mix bases; then each part states its own.
 - Alternatives: always close the task `failed` and keep the files as "not
   verified" (simpler); go through Reflect's evaluation only (Reflect would have
   to work without a `CoderResult`).
-- Code: pending (Lab 4.2)
+- Code: DEC-252 and DEC-253 (Lab 4.2, T6)
 
 ### DEC-232 A task keeps `status` and gets a separate `verification` field
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -5261,3 +5261,49 @@ A decision can mix bases; then each part states its own.
 - Alternatives: rebuild the paths in `main.py` (duplicates the telemetry's rules).
 - Code: `orchestration/state.py::RunFiles`, `ProjectState.final_report`,
   `orchestration/telemetry.py::RunTelemetry.run_files`
+
+### DEC-252 The Coder node keeps its own list of the files a pass wrote
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T6) · Status: accepted
+- Basis: Preferred; implements DEC-231
+- Context: the files a pass wrote are learned from the agent's messages
+  (`CoderResult.steps`); when the ReACT loop raises, those never arrive.
+- Decision: `tools/handlers.py::current_writes`, a `ContextVar` holding a list,
+  is set by the Coder node around `run_agent`. `dispatch_tool` appends the
+  path of every `write_file` that did not return an error. The node reads the
+  list (resolved in the workspace, content taken from disk) only when the pass
+  raises. Outside a pass the variable is None and nothing is recorded.
+- Why: `dispatch_tool` is the one place every write goes through; a
+  `ContextVar` reaches it without changing the tools' signatures, and the
+  content comes from disk as in DEC-106.
+- Alternatives: read the files from the agent's partial messages (lost with
+  the exception); compare the workspace before and after the pass (also picks
+  up files the scripts wrote).
+- Code: `tools/handlers.py::current_writes`, `dispatch_tool`;
+  `agents/coder_agent.py::make_coder_node` (`last_writes`, `_files_on_disk`)
+
+### DEC-253 The node guard lets a failed node hand its work over for review
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T6) · Status: accepted
+- Basis: Preferred; implements DEC-231 within DEC-228
+- Context: `degrade` says `close_task` for a Coder failure; DEC-231 asks that a
+  pass that wrote files reach the QA instead, and the failure must still show
+  in the span and the run log.
+- Decision: `guard_node` takes `on_close`, called when `degrade` says
+  `close_task`; if it returns an update, that update is used and the span and
+  the node line record `degradation="to_review"` with the error class. The
+  Coder's `hand_over` returns None (the task closes `failed`) unless it is the
+  team graph and the pass left at least one file on disk; then the task stays
+  `in_progress` with `result=None` and `coder_failure=<class>`, the files join
+  `code` and a `review_request` goes to the QA. `route_after_pass` sends an
+  in-progress task without a result to the QA, skipping Reflect. A later pass
+  that fails without writing closes the task as usual, so there is no loop;
+  passes that keep writing stay bounded by `QA_MAX_ITERATIONS`. The final
+  report says "approved after a Coder failure: <class>" for such a task.
+- Why: the stop/close/skip table stays the only place that decides; the
+  failure stays visible; the QA's real tests decide on the code (C3.1).
+- Alternatives: catch the exception inside the Coder node (the span and the
+  run log would show a normal pass); a separate boolean `degraded` (the class
+  says more).
+- Code: `orchestration/node_guard.py::guard_node`;
+  `agents/coder_agent.py::make_coder_node.hand_over`;
+  `orchestration/graph.py::route_after_pass`;
+  `orchestration/state.py::TaskState.coder_failure`, `_task_rows`

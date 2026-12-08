@@ -51,7 +51,8 @@ class SpanMetadata(BaseModel):
             closes a task (DEC-232).
         error_class: Class of the node's failure; None when it did not fail.
         degradation: What the run did about it: ``stop_run``,
-            ``close_task`` or ``skip`` (DEC-228).
+            ``close_task``, ``skip`` or ``to_review`` (the Coder's files
+            went to the QA) (DEC-228, DEC-253).
     """
     agent_name: str
     node: str

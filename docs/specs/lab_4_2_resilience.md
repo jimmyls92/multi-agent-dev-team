@@ -605,11 +605,21 @@ Task status: todo | map | in progress | review | done
   the last error; AC-4.2-23/24 assert `verification="none"` and
   `partially_completed`.
 
-### T6 — Degraded Coder pass goes to the QA · todo
+### T6 — Degraded Coder pass goes to the QA · done
 
 - **Covers:** AC-4.2-32 to AC-4.2-34
-- **Map:** the registry of writes in `tools/handlers.py`, the Coder node's
-  degraded update, a router after the pass
+- **Map** (approved by Claude on the user's delegation, 2026-12-08): the
+  registry of writes `current_writes` in `tools/handlers.py` (DEC-252);
+  `guard_node(on_close=...)` and the Coder's `hand_over`, which keeps the task
+  `in_progress` without a result and sends a `review_request`;
+  `route_after_pass` sends it to the QA; `TaskState.coder_failure` and the
+  report row "approved after a Coder failure: <class>" (DEC-253).
+- **Run:** `pytest tests/test_degradation.py -k "ac_4_2_3"`
+- **Review notes:** the QA in AC-4.2-32/33 is a stand-in that runs the
+  written file in a real subprocess (`run_python`) and approves it only if it
+  prints 1; the real `run_qa` writing pytest tests is covered by the Lab 3.2
+  tests and needs an LLM. The span of a handed-over pass records
+  `degradation="to_review"`.
 
 ### T7 — Suspect breakers across runs · todo
 

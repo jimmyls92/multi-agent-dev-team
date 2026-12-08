@@ -6,7 +6,9 @@ node of the team graph (PM, Coder, reflect, QA) is wrapped in
 ``stop_run`` closes the task as failed and returns ``error``, which every
 router reads to end the run; ``close_task`` closes only the task, so the
 run goes on with the next one (C4.3); ``skip`` lets the node's own fallback
-build the update (Reflect sends the Coder's version, DEC-247). A failed call
+build the update (Reflect sends the Coder's version, DEC-247); a node may
+also hand over the work it did before closing its task (the Coder's files go
+to the QA, DEC-253). A failed call
 (``StructuredError``) is logged without a traceback; anything else is one of
 our bugs and keeps its traceback.
 
@@ -152,7 +154,7 @@ def _failure_update(
 
 def guard_node(
     name: str, node: Callable[..., dict], task_of: TaskOf = task_in_progress, graph_node: str | None = None,
-    on_skip: OnSkip | None = None,
+    on_skip: OnSkip | None = None, on_close: OnSkip | None = None,
 ) -> Callable[..., dict]:
     """Returns the node wrapped so that an exception never leaves it (DEC-202, DEC-228).
 
@@ -173,12 +175,16 @@ def guard_node(
         on_skip: Builds the update when ``degrade`` says ``skip``; called
             with the state, the exception and the node's other arguments.
             Without it, or if it raises, the run stops (DEC-247).
+        on_close: Called like ``on_skip`` when ``degrade`` says
+            ``close_task``; returns the update that hands the node's work
+            over for review, or None to close the task (DEC-253). If it
+            raises, the task is closed.
 
     Returns:
         The guarded node. It returns the node's update unchanged, or, when
         the node raises, what ``degrade`` decides: the update of
-        ``on_skip``, or one with ``progress``, the task closed ``failed``
-        and, for ``stop_run``, ``error``.
+        ``on_skip`` or ``on_close``, or one with ``progress``, the task
+        closed ``failed`` and, for ``stop_run``, ``error``.
     """
 
     @functools.wraps(node)
@@ -214,6 +220,14 @@ def guard_node(
                     except Exception as skip_exc:
                         logger.exception("%s: skipping failed too: %s", name, skip_exc)
                         action = "stop_run"
+                elif action == "close_task" and on_close is not None:
+                    try:  # DEC-253: work already done goes to the QA instead of being lost
+                        update = on_close(state, exc, *args, **kwargs)
+                    except Exception as close_exc:
+                        logger.exception("%s: handing over the work failed: %s", name, close_exc)
+                    if update is not None:
+                        logger.warning("%s failed; its work goes to review: %s: %s", name, type(exc).__name__, exc)
+                        failure = {"error_class": classify_error(exc), "degradation": "to_review"}
                 if update is None:
                     update, failure = _failure_update(name, exc, "close_task" if action == "close_task" else "stop_run",
                                                       state, task, graph_node)

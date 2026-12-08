@@ -27,6 +27,7 @@ Typical usage example:
 import os
 import re
 from collections.abc import Mapping
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Callable, TypeVar
 
@@ -275,6 +276,15 @@ def _server_refusal(path: str, call: str) -> str:
     )
 
 
+current_writes: ContextVar[list[str] | None] = ContextVar("current_writes", default=None)
+"""Paths ``write_file`` wrote in the current Coder pass, in order (DEC-252).
+
+None outside a pass: ``dispatch_tool`` then records nothing. The Coder node
+sets a new list at the start of each pass and reads it when the pass fails
+before ``Finish``.
+"""
+
+
 class ToolOutcome(BaseModel):
     """Result of one tool call made through dispatch_tool (DEC-067).
 
@@ -351,6 +361,10 @@ def dispatch_tool(name: str, args: object) -> ToolOutcome:
                 return ToolOutcome(observation=_server_refusal(parsed.path, call))
             execution = _infrastructure_retried(name, lambda: run_python(**parsed.model_dump()))
             return ToolOutcome(observation=execution.output, execution=execution)
-        return ToolOutcome(observation=_infrastructure_retried(name, lambda: TOOL_HANDLERS[name](**args)))
+        observation = _infrastructure_retried(name, lambda: TOOL_HANDLERS[name](**args))
+        writes = current_writes.get()
+        if name == "write_file" and writes is not None and not observation.startswith("Error"):
+            writes.append(args["path"])  # DEC-252: known even if the agent never finishes
+        return ToolOutcome(observation=observation)
     except Exception as e:
         return ToolOutcome(observation=f"Error: tool '{name}' failed: {e}")
