@@ -1,0 +1,24 @@
+WARNING:orchestration.telemetry:LangSmith tracing is off (LANGSMITH_TRACING is not true): the run is not traced; the cost report and the run log are still written
+INFO:orchestration.graph:Workspace: previous files moved to /mnt/c/Users/jimmy/Desktop/MultiAgent/multi-agent-dev-team/workspace_coder_history/20261208-211705.
+INFO:orchestration.graph:Run: time limit 1800 s, until 2026-12-08T21:47:05+01:00.
+WARNING:orchestration.error_handling:openai/gpt-5.4: retry 1 of 3 (attempt 2 of 4) after transient OpenAIConnectionError: Connection error.; waiting 0.99 s
+WARNING:orchestration.error_handling:openai/gpt-5.4: retry 2 of 3 (attempt 3 of 4) after transient OpenAIConnectionError: Connection error.; waiting 1.02 s
+WARNING:orchestration.error_handling:openai/gpt-5.4: retry 3 of 3 (attempt 4 of 4) after transient OpenAIConnectionError: Connection error.; waiting 2.90 s
+ERROR:orchestration.node_guard:PM Agent failed (stop_run): StructuredError: transient on openai/gpt-5.4 after 3 retries: OpenAIConnectionError: Connection error.
+INFO:orchestration.graph:PM Agent: failed (stop_run) — StructuredError: transient on openai/gpt-5.4 after 3 retries: OpenAIConnectionError: Connection error.
+INFO:orchestration.telemetry:Cost report: /mnt/c/Users/jimmy/Desktop/MultiAgent/multi-agent-dev-team/docs/cost_reports/3e179ccf-8dcf-49ca-8aa5-a5a6f475c7fa.json
+[PROGRESS]
+  Workspace: previous files moved to /mnt/c/Users/jimmy/Desktop/MultiAgent/multi-agent-dev-team/workspace_coder_history/20261208-211705.
+  Run: time limit 1800 s, until 2026-12-08T21:47:05+01:00.
+  PM Agent: failed (stop_run) — StructuredError: transient on openai/gpt-5.4 after 3 retries: OpenAIConnectionError: Connection error.
+
+ERROR: StructuredError: transient on openai/gpt-5.4 after 3 retries: OpenAIConnectionError: Connection error.
+
+[FINAL REPORT]
+Result: error — StructuredError: transient on openai/gpt-5.4 after 3 retries: OpenAIConnectionError: Connection error.
+Run log: /mnt/c/Users/jimmy/Desktop/MultiAgent/multi-agent-dev-team/docs/run_logs/3e179ccf-8dcf-49ca-8aa5-a5a6f475c7fa.jsonl
+Cost report: /mnt/c/Users/jimmy/Desktop/MultiAgent/multi-agent-dev-team/docs/cost_reports/3e179ccf-8dcf-49ca-8aa5-a5a6f475c7fa.json
+LangSmith: trace 3e179ccf-8dcf-49ca-8aa5-a5a6f475c7fa
+
+RESULT: error — StructuredError: transient on openai/gpt-5.4 after 3 retries: OpenAIConnectionError: Connection error.
+EXIT=1

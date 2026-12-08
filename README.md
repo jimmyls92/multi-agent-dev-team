@@ -74,9 +74,11 @@ Every setting in `.env.example` is documented there: the models and the LLM
 timeout, log level, memory (window size, memories per call, Chroma
 location), tools (script timeout, 10 s by default and 30 s maximum, read
 limit, the Coder's workspace), the MCP client's timeout, the QA (its
-folder, model, attempts and per-test timeout) and the Coder-QA loop
-(`QA_MAX_ITERATIONS`, `RUN_TIMEOUT`, `REFLECTION_MAX_ROUNDS`). The loop
-settings are read and validated when each run starts (DEC-180).
+folder, model, attempts and per-test timeout), the Coder-QA loop
+(`QA_MAX_ITERATIONS`, `RUN_TIMEOUT`, `REFLECTION_MAX_ROUNDS`) and
+resilience (`RETRY_MAX`, `RETRY_BASE_DELAY`, `RETRY_MAX_DELAY`,
+`BREAKER_COOLDOWN`, `BREAKER_STATE_FILE`). The loop and resilience settings
+are read and validated when each run starts (DEC-180).
 
 ## Running the team
 
@@ -105,8 +107,8 @@ run starts with an empty workspace (DEC-114). The output lists:
   Given/When/Then criteria and a `result:` line (main file, iterations,
   first line of the last run's output).
 - `[WORKSPACE]`: the folder and the files the run wrote.
-- `[FINAL REPORT]` when a task was not approved, or `ERROR:` if the run
-  ended with an error.
+- `ERROR:` if the run ended with an error, then the `[FINAL REPORT]`,
+  printed on every run (DEC-251).
 - The **verdict**, always the last line (DEC-181).
 
 ### Success, partially completed or error
@@ -154,12 +156,60 @@ Each task's `verification` says how its code was checked (DEC-232):
 reasons are `review limit reached`, `the QA could not review it: last error
 …` (the QA failed twice, DEC-169; its last error is kept), `A2A protocol
 error` (DEC-170), `out of time` (`RUN_TIMEOUT` spent, DEC-168) and
-`<Agent> error: <class> on <model> …` (a call that failed for good). With
+`<Agent> error: <class> on <model> …` (a call that failed for good). A task
+whose Coder pass failed after writing files, and whose files the QA then
+approved, shows `done (approved after a Coder failure: <class>)` (DEC-231). With
 `--json` only the state is printed; the exit code still gives the verdict,
 and `outcome`, each task's `status`, `verification`, `error_class`,
 `closed_reason` and `qa_report` give the details. The result is also on the
 LangSmith root trace (metadata `result`, `reason`, `tasks_done`,
 `tasks_failed` and a `result:<value>` tag).
+
+### Retries, circuit breaker and degradation (Module 4, C4.2, C4.3)
+
+Every LLM call (PM, Coder, Reflect, QA), every tool call and the QA's MCP
+read go through one wrapper, `call_resilient` in
+`orchestration/error_handling.py` (DEC-233). Model calls reach it through a
+`create_agent` middleware, so a retry repeats **that call only**, never the
+agent's loop; the SDK's own retries are off (`max_retries=0`, DEC-234).
+
+- **Classes** (DEC-220, DEC-227): each failure gets one class from an
+  explicit table. `transient` (timeouts, connection errors, 429, 5xx, MCP and
+  OS errors) and `unknown` are retried; `permanent_request` (400, 422) and
+  `permanent_config` (401, 403, 404, a missing key) are not. Tool calls retry
+  only `transient`: a script that fails is a result, not an error.
+- **Retries** (DEC-221): at most `RETRY_MAX` (3) per call, waiting
+  `RETRY_BASE_DELAY × 2^(n-1)` seconds capped at `RETRY_MAX_DELAY`, times a
+  random jitter factor in [0.5, 1]; a `Retry-After` header replaces the wait.
+  Each retry logs a WARNING ("retry 2 of 3 (attempt 3 of 4) after
+  APIConnectionError …; waiting 1.62 s"). No wait or attempt passes the run's
+  deadline. A call that fails for good raises a `StructuredError` with its
+  class, key, reason and attempts.
+- **Circuit breaker** (DEC-222, DEC-226): one per model id and one for `mcp`,
+  per run (DEC-235). It opens after 3 consecutive calls that failed after
+  their retries; while open, calls fail at once with class `circuit_open`
+  (no crash, no call to the provider); after `BREAKER_COOLDOWN` seconds it
+  half-opens and one probe attempt decides. Every transition is logged at
+  WARNING (`breaker openai/gpt-4.1-mini: closed -> open (3 consecutive failed
+  calls; cool-down 30 s)`). A run that ends with a breaker open leaves it in
+  `BREAKER_STATE_FILE`; the next run, if within an hour, starts that breaker
+  `suspect`: its first call keeps all its retries, and if it fails the
+  breaker opens at once (DEC-254).
+- **Degradation** (DEC-228): one table decides what a call that failed for
+  good does. In the PM, or a `permanent_config` anywhere, it **stops the
+  run** (`RESULT: error`). In Reflect it is **skipped**: the Coder's version
+  goes to the QA as it is (DEC-247). In the Coder or the QA it **closes only
+  that task** (`failed`, with `error_class` and the reason) and the run goes
+  on with the next one, ending `partially_completed`. A Coder pass that fails
+  after writing files sends them to the QA instead, skipping Reflect: the
+  QA's real tests decide (DEC-231, DEC-253).
+- **Where to see it**: retries count in each span's `retries` and in the run
+  log's node lines; a failure adds `error_class`, `degradation` (`stop_run`,
+  `close_task`, `skip` or `to_review`) and `closed_reason` to its span and
+  log line, and `error_class` and `verification` to `task_closed`.
+
+A real run against an address where nothing listens is in
+`docs/evidence/lab_4_2/unreachable_provider.md` (AC-4.2-37).
 
 ### Trying the generated API
 
@@ -513,6 +563,7 @@ AC-3.3-30 of `docs/specs/lab_3_3_a2a_loop.md`).
 | QA | `test_qa_agent.py` | Real pytest runs on mocked code input: correct code approved, failing tests become High issues with their fix and code, broken drafts retried, timeouts, the Coder's folder untouched |
 | Graph and loop | `test_pipeline.py`, `test_integration_pm.py`, `test_integration_coder.py`, `test_integration_pipeline.py`, `test_integration_loop.py`, `test_loop_settings.py` | The PM → Coder handoff in one graph; **loop success** (AC-3.3-29), **loop max iterations**: exactly `QA_MAX_ITERATIONS` reviews, task failed, run partially completed (AC-3.3-30); QA feedback driving a revision with the real QA (AC-3.3-31); QA failure retried, protocol error, next task after a failure, out of time; loop settings from the environment |
 | Entry point | `test_main.py` | Output, final report, `RESULT:` verdict and exit codes |
+| Resilience (Lab 4.2) | `test_error_handling.py`, `test_resilient_calls.py`, `test_circuit_breaker.py`, `test_degradation.py`, `test_final_report.py` | Error classes, at most 3 retries with exponential backoff and jitter at the single call (model, tool, MCP), the breaker opening after 3 failed calls, failing fast, half-opening and logging each transition, a `suspect` start after a run that left it open; what a failure stops, closes or skips, a failed Coder pass reviewed by the QA, and the final report |
 | Real LLM (`llm`) | `test_smoke.py`, `test_integration_pm.py`, `test_integration_coder.py`, `test_integration_pipeline.py`, `test_qa_agent.py`, `test_reflection.py`, `test_integration_loop.py` | A Coder task run; the PM's spec; the **Module 2 graded demo**, whose API passes the request fixture in `tests/api_fixture.py`; the live QA; the planted-bug self-reflection (AC-3.3-41); the **linked-list demo** through the whole team, whose QA tests call `insert`, `delete`, `search` and `reverse` and pass (AC-3.3-40) |
 | Request fixture | `test_api_fixture.py` | The fixture passes a correct API and fails one that answers 415 to a body that is not JSON (DEC-118) |
 
@@ -624,7 +675,8 @@ each `DEC-NNN` it applies. Ideas beyond the requirements are in
 - Memory deduplication only catches exact repeats — DEC-011
 - One run id per process, no session id — DEC-014
 - Retrieval returns the top K without a relevance threshold — DEC-017
-- LLM retries are `ChatOpenAI`'s defaults until Module 4 (C4.2) — DEC-075
+- LLM retries are `ChatOpenAI`'s defaults until Module 4 (C4.2) — DEC-075;
+  since Lab 4.2 they are ours (`max_retries=0` and `call_resilient`, DEC-234)
 
 ## Design decisions (Module 2)
 

@@ -1,0 +1,2 @@
+{"event":"node","run_id":"3e179ccf-8dcf-49ca-8aa5-a5a6f475c7fa","agent_name":"pm","node":"pm","duration_ms":4983.36970701348,"token_count":0,"tool_calls":0,"retries":3,"status":"error","error_class":"transient","degradation":"stop_run"}
+{"event":"run_finished","run_id":"3e179ccf-8dcf-49ca-8aa5-a5a6f475c7fa","result":"error","reason":"StructuredError: transient on openai/gpt-5.4 after 3 retries: OpenAIConnectionError: Connection error.","tasks_done":0,"tasks_failed":0,"token_count":0,"cost_usd":0.0,"duration_ms":5045.444795978256}
