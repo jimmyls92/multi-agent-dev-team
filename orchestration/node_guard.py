@@ -76,6 +76,7 @@ def _span_metadata(
         closed = next((t for t in update.get("tasks", []) if t.task_id == task.task_id), None)
         if closed is not None and closed.status in ("done", "failed"):
             extra["task_status"] = closed.status
+            extra["verification"] = closed.verification  # DEC-232
             if closed.status == "failed":
                 extra["closed_reason"] = closed.closed_reason
     if failure:
@@ -108,7 +109,7 @@ def _log_node(metadata: dict, status: str, started: float, state: ProjectState, 
 
 
 def _failure_update(
-    name: str, exc: Exception, action: str, state: ProjectState, task: TaskState | None
+    name: str, exc: Exception, action: str, state: ProjectState, task: TaskState | None, node: str | None
 ) -> tuple[dict, dict]:
     """Returns the update of a node that failed, and its failure for the span (DEC-228).
 
@@ -118,6 +119,7 @@ def _failure_update(
         action: ``stop_run`` or ``close_task``; without a task the run stops.
         state: The state the node started from.
         task: The task the node worked on, if any.
+        node: The node's name in the graph.
 
     Returns:
         The update (``progress``, the task closed ``failed`` with its
@@ -132,12 +134,15 @@ def _failure_update(
     log = logger.error if isinstance(exc, StructuredError) else logger.exception
     log("%s failed (%s): %s", name, action, error)
     reason = f"{name} error: {error}"
+    # DEC-250: a QA that failed could not check the code; elsewhere the last verdict stays.
+    verification = {"verification": "unverified"} if node == "qa" else {}
     update: dict = {"progress": [f"{name}: failed ({action}) — {error}"]}
     if action == "stop_run":
         update["error"] = error
     if task is not None:
         update["tasks"] = [
-            t.model_copy(update={"status": "failed", "closed_reason": reason, "error_class": error_class})
+            t.model_copy(update={"status": "failed", "closed_reason": reason, "error_class": error_class,
+                                 **verification})
             if t.task_id == task.task_id else t
             for t in state.tasks
         ]
@@ -211,7 +216,7 @@ def guard_node(
                         action = "stop_run"
                 if update is None:
                     update, failure = _failure_update(name, exc, "close_task" if action == "close_task" else "stop_run",
-                                                      state, task)
+                                                      state, task, graph_node)
             if graph_node is not None:
                 try:  # DEC-211: telemetry never changes the result of a node
                     metadata = _span_metadata(graph_node, task, stats, started, update, failure)

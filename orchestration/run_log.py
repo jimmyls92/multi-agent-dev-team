@@ -75,6 +75,7 @@ class TaskClosedLine(_Line):
         status: ``done`` or ``failed``.
         closed_reason: Why it closed ``failed``; empty when ``done``.
         error_class: Class of the failure that closed it; empty when none.
+        verification: How its code was checked (DEC-232).
         reviews: QA reviews the task had.
         token_count: Tokens of all its node lines.
         duration_ms: Time from its first node to its closing; 0 if it never ran.
@@ -85,6 +86,7 @@ class TaskClosedLine(_Line):
     status: Literal["done", "failed"]
     closed_reason: str = ""
     error_class: str = ""
+    verification: str = "none"
     reviews: int
     token_count: int
     duration_ms: float
@@ -95,7 +97,8 @@ class RunFinishedLine(_Line):
 
     Attributes:
         run_id: Id of the run.
-        result: ``success``, ``unresolved`` or ``error``, as ``main.py`` prints.
+        result: ``success``, ``partially_completed`` or ``error``, as
+            ``main.py`` prints (DEC-228).
         reason: Why it ended that way; empty on success.
         tasks_done: Tasks that ended ``done``.
         tasks_failed: Tasks that ended ``failed``.
@@ -105,7 +108,7 @@ class RunFinishedLine(_Line):
     """
     event: Literal["run_finished"] = "run_finished"
     run_id: str
-    result: Literal["success", "unresolved", "error"]
+    result: Literal["success", "partially_completed", "error"]
     reason: str = ""
     tasks_done: int
     tasks_failed: int

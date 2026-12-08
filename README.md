@@ -109,37 +109,57 @@ run starts with an empty workspace (DEC-114). The output lists:
   ended with an error.
 - The **verdict**, always the last line (DEC-181).
 
-### Success or unresolved issues
+### Success, partially completed or error
 
 A run succeeds **only** when there is no error and **the QA approved every
 task** (`ProjectState.outcome == "success"`, DEC-165). A task is `done` only
 when the QA's executed tests all passed; the Coder alone never closes a task
-(DEC-178). The last line and the exit code say which:
+(DEC-178). There are two bad endings (DEC-228): `partially_completed` (the
+system worked, but not every task is approved) and `error` (it could not do
+its work). The last line and the exit code say which:
 
 | Last line | Exit code | Meaning |
 |---|---|---|
 | `RESULT: success` | 0 | The QA approved every task. |
-| `RESULT: unresolved — task_2 not approved` | 1 | The run finished, but the listed tasks were not approved; `[FINAL REPORT]` above it says why. Also `no tasks were planned`. |
-| `RESULT: error — <message>` | 1 | The run stopped: the PM failed, the workspace could not be archived, the Coder hit a fatal error or the step limit was reached. |
+| `RESULT: partially_completed — task_2 not approved` | 1 | The run finished, but the listed tasks were not approved: rejected at the review limit, not verifiable by the QA, out of time, or closed by a call that failed for good. Also `no tasks were planned`. |
+| `RESULT: error — <message>` | 1 | The run stopped: the PM failed, a configuration failure (401, 403, a blocked model, a missing key), invalid settings or rates, the workspace could not be archived, or the step limit was reached. |
 | (usage message) | 2 | Invalid usage, e.g. an empty requirement. |
 
-An unresolved run **never** says success. Its final report has one block
-per task that is not approved: why it closed, the review it stopped at and
-its blocking issues from the QA's last report (DEC-181):
+A `partially_completed` run **never** says success. A call that fails for
+good (after its retries, or with its circuit open) closes only its task, and
+the run goes on with the next one (C4.3). Every run prints a final report:
+the result, one row per task (done; failed with the class of its failure, its
+reason and how it was verified; not attempted), each file with "approved by
+the QA" or "not verified", and where the run log, the cost report and the
+trace are:
 
 ```
-[FINAL REPORT] tasks not approved
-- task_2 — review limit reached; stopped at review 5
-    [High] test_task_2.py::test_reverse_single: reverse() on a one-node list raised AttributeError
+[FINAL REPORT]
+Result: partially_completed — task_2 not approved
+Tasks:
+  task_1 — done (approved by the QA)
+  task_2 — failed: review limit reached; verification rejected; stopped at review 5
+      [High] test_task_2.py::test_reverse_single: reverse() on a one-node list raised AttributeError
+Files:
+  linked_list.py — approved by the QA
+  stack.py — not verified
+Run log: docs/run_logs/<run_id>.jsonl
+Cost report: docs/cost_reports/<run_id>.json
+LangSmith: trace <run_id>
 ```
 
-The reasons are `review limit reached` (review `QA_MAX_ITERATIONS` not
-approved), `the QA could not review it` (the QA failed twice, DEC-169),
-`A2A protocol error` (DEC-170), `out of time` (`RUN_TIMEOUT` spent,
-DEC-168) and `not run` (a task the run never reached). The remaining tasks
-still run after a task fails (DEC-164). With `--json` only the state is
-printed; the exit code still gives the verdict, and `outcome`, each task's
-`status`, `closed_reason` and `qa_report` give the details.
+Each task's `verification` says how its code was checked (DEC-232):
+`approved` (the QA's tests pass), `rejected` (they ran and failed),
+`unverified` (the QA could not review it) or `none` (never reviewed). The
+reasons are `review limit reached`, `the QA could not review it: last error
+…` (the QA failed twice, DEC-169; its last error is kept), `A2A protocol
+error` (DEC-170), `out of time` (`RUN_TIMEOUT` spent, DEC-168) and
+`<Agent> error: <class> on <model> …` (a call that failed for good). With
+`--json` only the state is printed; the exit code still gives the verdict,
+and `outcome`, each task's `status`, `verification`, `error_class`,
+`closed_reason` and `qa_report` give the details. The result is also on the
+LangSmith root trace (metadata `result`, `reason`, `tasks_done`,
+`tasks_failed` and a `result:<value>` tag).
 
 ### Trying the generated API
 
@@ -232,7 +252,7 @@ nothing is copied by hand between agents. The edges are in
 | `progress`: notes, appended by each step | every node | `main.py` |
 | `error`: empty unless the run must stop | `run()`, PM, Coder | routers, `main.py` |
 | `deadline`, `deadline_at`: end of the run's time budget | `run()` | routers |
-| `outcome`: `success` or `unresolved`, computed from the tasks | — | `main.py`, `--json` |
+| `outcome`: `success`, `partially_completed` or `error`, computed from the tasks | — | `main.py`, `--json` |
 
 ### Coder ↔ QA over A2A (C3.5)
 
@@ -491,7 +511,7 @@ AC-3.3-30 of `docs/specs/lab_3_3_a2a_loop.md`).
 | Coder node | `test_coder_node.py`, `test_coder_passes.py` | One task per step: its prompt, status, result and accumulated code; the prompts of first, improvement and correction passes |
 | Self-reflection | `test_reflection.py` | The rubric schema, kind → severity, the ranking, improvement only on High/Medium bugs, the best version restored and sent, an unavailable evaluation |
 | QA | `test_qa_agent.py` | Real pytest runs on mocked code input: correct code approved, failing tests become High issues with their fix and code, broken drafts retried, timeouts, the Coder's folder untouched |
-| Graph and loop | `test_pipeline.py`, `test_integration_pm.py`, `test_integration_coder.py`, `test_integration_pipeline.py`, `test_integration_loop.py`, `test_loop_settings.py` | The PM → Coder handoff in one graph; **loop success** (AC-3.3-29), **loop max iterations**: exactly `QA_MAX_ITERATIONS` reviews, task failed, run unresolved (AC-3.3-30); QA feedback driving a revision with the real QA (AC-3.3-31); QA failure retried, protocol error, next task after a failure, out of time; loop settings from the environment |
+| Graph and loop | `test_pipeline.py`, `test_integration_pm.py`, `test_integration_coder.py`, `test_integration_pipeline.py`, `test_integration_loop.py`, `test_loop_settings.py` | The PM → Coder handoff in one graph; **loop success** (AC-3.3-29), **loop max iterations**: exactly `QA_MAX_ITERATIONS` reviews, task failed, run partially completed (AC-3.3-30); QA feedback driving a revision with the real QA (AC-3.3-31); QA failure retried, protocol error, next task after a failure, out of time; loop settings from the environment |
 | Entry point | `test_main.py` | Output, final report, `RESULT:` verdict and exit codes |
 | Real LLM (`llm`) | `test_smoke.py`, `test_integration_pm.py`, `test_integration_coder.py`, `test_integration_pipeline.py`, `test_qa_agent.py`, `test_reflection.py`, `test_integration_loop.py` | A Coder task run; the PM's spec; the **Module 2 graded demo**, whose API passes the request fixture in `tests/api_fixture.py`; the live QA; the planted-bug self-reflection (AC-3.3-41); the **linked-list demo** through the whole team, whose QA tests call `insert`, `delete`, `search` and `reverse` and pass (AC-3.3-40) |
 | Request fixture | `test_api_fixture.py` | The fixture passes a correct API and fails one that answers 415 to a body that is not JSON (DEC-118) |

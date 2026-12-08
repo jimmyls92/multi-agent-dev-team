@@ -447,7 +447,7 @@ each idea has a stable ID (`IMP-NNN`, never reused).
   the run is never slower.
 
 ### IMP-029 Put the run's final result on the LangSmith root trace
-- Status: idea
+- Status: done (Lab 4.2, T5; DEC-249)
 - Area: Observability (Lab 4.1, next spec)
 - Why: the root trace of LangSmith is `success` whenever the graph does not
   crash, also when a run ends `unresolved`. The real verdict (`success`,
@@ -461,7 +461,7 @@ each idea has a stable ID (`IMP-NNN`, never reused).
   changes the result of a run (DEC-211): a failure here is logged and skipped.
 
 ### IMP-030 Keep the reason why the QA could not review a task
-- Status: idea
+- Status: done (Lab 4.2, T5; DEC-249)
 - Area: Observability (Lab 4.1, next spec)
 - Why: when the QA cannot produce runnable tests it closes the task with
   "the QA could not review it". The real cause (`last error: ...`, in the

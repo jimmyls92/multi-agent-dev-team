@@ -2,7 +2,7 @@
 
 Runs the graph for a requirement and prints the result: a readable summary
 ending with a ``RESULT:`` verdict line by default (``success``,
-``unresolved`` with the final report, or ``error``), or the whole state as
+``partially_completed`` or ``error``) after the final report, or the whole state as
 JSON with ``--json``, ``outcome`` included. The exit code is 0 only when
 the run succeeded.
 
@@ -37,8 +37,9 @@ def _verdict(state: ProjectState) -> tuple[int, str]:
 
     Returns:
         ``(0, "RESULT: success")`` when the QA approved every task; exit
-        code 1 with ``RESULT: error — …`` for a fatal error or
-        ``RESULT: unresolved — …`` naming the tasks not approved.
+        code 1 with ``RESULT: error — …`` when the system could not do its
+        work or ``RESULT: partially_completed — …`` naming the tasks not
+        approved (DEC-228).
     """
     result, reason = state.verdict()  # DEC-218: the report says the same words
     if result == "success":
@@ -97,8 +98,8 @@ def _print_state(state: ProjectState) -> None:
         print(f"  files: {', '.join(state.code) or 'none'}")
     if state.error:
         print(f"\nERROR: {state.error}")
-    elif state.outcome == "unresolved" and state.tasks:
-        print(f"\n[FINAL REPORT] tasks not approved\n{state.final_report()}")
+    # DEC-228: every run says what was built, what is missing and where its records are.
+    print(f"\n[FINAL REPORT]\n{state.final_report()}")
 
 
 def main(argv: list[str] | None = None) -> int:

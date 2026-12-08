@@ -22,12 +22,14 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.tracers.base import BaseTracer
+from langchain_core.tracers.schemas import Run
 from langsmith import tracing_context
 
 from orchestration.cost_report import build_report, write_report
 from orchestration.pricing import RateTable, RatesError, load_rates
 from orchestration.run_log import NodeLine, RunFinishedLine, RunLog, TaskClosedLine
-from orchestration.state import ProjectState, TaskState
+from orchestration.state import ProjectState, RunFiles, TaskState
 from orchestration.tracing import tracing_status
 from orchestration.usage import UsageCallback, UsageRecorder
 from orchestration.workspace import REPO_ROOT
@@ -135,7 +137,7 @@ class RunTelemetry:
             status: ``ok``, or ``error`` when the node raised.
             started: ``time.monotonic()`` when the node started.
         """
-        fields = {k: v for k, v in metadata.items() if k != "task_status"}
+        fields = {k: v for k, v in metadata.items() if k not in ("task_status", "verification")}
         self.log.write(NodeLine(run_id=self.run_id, status=status, **fields))
         task_id = metadata.get("task_id")
         if task_id:
@@ -154,7 +156,7 @@ class RunTelemetry:
         started = self._task_started.get(task.task_id)
         self.log.write(TaskClosedLine(
             run_id=self.run_id, task_id=task.task_id, status=task.status, closed_reason=task.closed_reason,
-            error_class=task.error_class,
+            error_class=task.error_class, verification=task.verification,
             reviews=task.reviews, token_count=self._task_tokens.get(task.task_id, 0),
             duration_ms=(time.monotonic() - started) * 1000 if started is not None else 0.0,
         ))
@@ -176,6 +178,55 @@ class RunTelemetry:
             "run_id": uuid.UUID(self.run_id),
         }
 
+    def cost_report_path(self) -> Path:
+        """Returns where the cost report of this run is written.
+
+        Returns:
+            ``<COST_REPORT_DIR>/<run_id>.json``.
+        """
+        return _in_repo(os.environ.get("COST_REPORT_DIR") or DEFAULT_REPORT_DIR) / f"{self.run_id}.json"
+
+    def run_files(self) -> RunFiles:
+        """Returns where this run leaves its records, for the final report (DEC-251).
+
+        Returns:
+            The run id (also the root trace's id), the run log and the cost report.
+        """
+        return RunFiles(run_id=self.run_id, run_log=str(self.log.path), cost_report=str(self.cost_report_path()))
+
+    def _root_runs(self) -> list[Run]:
+        """Returns the root run of this run in every tracer that holds it open.
+
+        Returns:
+            One run per tracer (LangSmith's, a test's); empty without tracers.
+        """
+        return [run for handler in self.callbacks if isinstance(handler, BaseTracer)
+                if (run := handler.run_map.get(self.run_id)) is not None]
+
+    def annotate_root(self, state: ProjectState) -> None:
+        """Writes the run's result on the root span while it is open (IMP-029, DEC-249).
+
+        Called after every step, so the last call leaves the final result:
+        ``result``, ``reason``, ``tasks_done`` and ``tasks_failed`` in the
+        metadata and a ``result:<value>`` tag to filter traces. A failure is
+        logged and never changes the run (DEC-211).
+
+        Args:
+            state: The state after the step.
+        """
+        try:
+            result, reason = state.verdict()
+            metadata = {
+                "result": result, "reason": reason,
+                "tasks_done": sum(t.status == "done" for t in state.tasks),
+                "tasks_failed": sum(t.status == "failed" for t in state.tasks),
+            }
+            for run in self._root_runs():
+                run.extra.setdefault("metadata", {}).update(metadata)
+                run.tags = [t for t in (run.tags or []) if not t.startswith("result:")] + [f"result:{result}"]
+        except Exception as exc:
+            logger.warning("Result not written on the root span: %s: %s", type(exc).__name__, exc)
+
     def close(self, state: ProjectState) -> None:
         """Writes the cost report and the ``run_finished`` line of the finished run (DEC-218).
 
@@ -185,7 +236,7 @@ class RunTelemetry:
         Args:
             state: Final state of the run.
         """
-        folder = _in_repo(os.environ.get("COST_REPORT_DIR") or DEFAULT_REPORT_DIR)
+        folder = self.cost_report_path().parent
         try:
             report = build_report(self.run_id, state, self.recorder.records, self.rates)
         except Exception as exc:  # telemetry never breaks a run

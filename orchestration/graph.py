@@ -323,6 +323,7 @@ def run(
     telemetry = telemetry or RunTelemetry.start(os.environ)  # DEC-212, DEC-219
     with telemetry.activate():
         state = _run(requirement, pm_model, coder_model, qa_review, telemetry)
+    state = state.model_copy(update={"run_files": telemetry.run_files()})  # DEC-251
     telemetry.close(state)  # DEC-218: every way of ending leaves its report
     return state
 
@@ -396,6 +397,8 @@ def _run(
                 for note in last["progress"][logged:]:
                     logger.info(note)
                 logged = len(last["progress"])
+                # DEC-249: the root closes with the graph; the last step leaves the final result.
+                telemetry.annotate_root(ProjectState.model_validate(last))
     except GraphRecursionError:
         return _failed(ProjectState.model_validate(last), f"Run stopped: step limit of {limit} reached.")
     return ProjectState.model_validate(last)

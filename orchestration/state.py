@@ -44,6 +44,10 @@ __all__ = [
 ]
 
 TaskStatus = Literal["pending", "in_progress", "done", "failed"]
+# DEC-232: how the task's code was checked; the routers read only ``status``.
+Verification = Literal["approved", "rejected", "unverified", "none"]
+# DEC-228: the run's result; ``unresolved`` stays only as an A2A intent.
+RunResult = Literal["success", "partially_completed", "error"]
 
 
 class SpecCriterion(BaseModel):
@@ -298,6 +302,10 @@ class TaskState(TaskSpec):
         error_class: Class of the failure that closed the task (e.g.
             ``transient``, ``circuit_open``); empty when no call failed
             (DEC-228, DEC-248).
+        verification: The QA's last verdict on the code: ``approved``
+            (its tests pass), ``rejected`` (they ran and failed),
+            ``unverified`` (the QA could not review it) or ``none`` (never
+            reviewed) (DEC-232, DEC-250).
     """
     status: TaskStatus = "pending"
     result: CoderResult | None = None
@@ -307,6 +315,20 @@ class TaskState(TaskSpec):
     qa_report: QAReport | None = None
     closed_reason: str = ""
     error_class: str = ""
+    verification: Verification = "none"
+
+
+class RunFiles(BaseModel):
+    """Where a run left its records, for the final report (DEC-251).
+
+    Attributes:
+        run_id: Id of the run; also the id of its root trace (DEC-207).
+        run_log: Path of the run log.
+        cost_report: Path of the cost report.
+    """
+    run_id: str
+    run_log: str
+    cost_report: str
 
 
 class ProjectState(BaseModel):
@@ -328,8 +350,10 @@ class ProjectState(BaseModel):
             time; None without a time limit. The routers check only this
             (DEC-168, DEC-198).
         deadline_at: The same moment as a local ISO time, for people only.
-        outcome: Computed: ``success`` when the QA approved every task and
-            there is no error, ``unresolved`` otherwise (DEC-181).
+        run_files: Where the run's log and cost report are; set when the
+            run ends (DEC-251).
+        outcome: Computed: the run's result, as ``verdict`` (DEC-181,
+            DEC-228).
     """
     requirement: NonEmptyStr
     spec: ProjectSpec | None = None
@@ -340,49 +364,80 @@ class ProjectState(BaseModel):
     error: str = ""
     deadline: float | None = None
     deadline_at: str = ""
+    run_files: RunFiles | None = None
 
     @computed_field
     @property
-    def outcome(self) -> Literal["success", "unresolved"]:
-        """Returns ``success`` only when every task is done and there is no error (DEC-165, DEC-181)."""
-        if not self.error and self.tasks and all(task.status == "done" for task in self.tasks):
-            return "success"
-        return "unresolved"
+    def outcome(self) -> RunResult:
+        """Returns the run's result: ``success`` only when the QA approved every task (DEC-165, DEC-228)."""
+        return self.verdict()[0]
 
-    def verdict(self) -> tuple[Literal["success", "unresolved", "error"], str]:
-        """Returns the run's result and why, the words ``main.py`` prints (DEC-218).
+    def verdict(self) -> tuple[RunResult, str]:
+        """Returns the run's result and why, the words ``main.py`` prints (DEC-218, DEC-228).
 
         Returns:
-            ``("error", the error)`` for a fatal error; ``("success", "")``
-            when the QA approved every task; otherwise ``("unresolved",
-            reason)`` naming the tasks not approved, or saying no task was
-            planned.
+            ``("error", the error)`` when the system could not do its work;
+            ``("success", "")`` when the QA approved every task; otherwise
+            ``("partially_completed", reason)`` naming the tasks not
+            approved, or saying no task was planned. C3.3: a task that is
+            not ``done`` is never a success.
         """
         if self.error:
             return "error", self.error
-        if self.outcome == "success":
+        if self.tasks and all(task.status == "done" for task in self.tasks):
             return "success", ""
         if not self.tasks:
-            return "unresolved", "no tasks were planned"
+            return "partially_completed", "no tasks were planned"
         open_tasks = [task.task_id for task in self.tasks if task.status != "done"]
-        return "unresolved", f"{', '.join(open_tasks)} not approved"
+        return "partially_completed", f"{', '.join(open_tasks)} not approved"
 
     def final_report(self) -> str:
-        """Returns the report of every task not approved, empty on success (DEC-165, DEC-181).
+        """Returns what the run built and what is missing (DEC-165, DEC-181, DEC-228).
 
         Returns:
-            One block per task that is not done: why it closed, the review
-            it stopped at and its blocking issues (or "not reviewed").
+            The result; one row per task (done; failed with its class and
+            reason, the review it stopped at and its blocking issues; not
+            attempted); each file with "approved by the QA" or "not
+            verified", from its task's ``verification`` (DEC-232); and
+            where the run log, the cost report and the trace are.
         """
-        blocks = []
+        result, reason = self.verdict()
+        lines = [f"Result: {result}" + (f" — {reason}" if reason else "")]
+        if self.tasks:
+            lines.append("Tasks:")
         for task in self.tasks:
-            if task.status == "done":
-                continue
-            reason = task.closed_reason or ("not run" if task.status == "pending" else task.status)
-            lines = [f"- {task.task_id} — {reason}; stopped at review {task.reviews}"]
-            issues = task.qa_report.issues if task.qa_report else []
-            lines += [f"    [{i.severity}] {i.location}: {i.description}" for i in issues]
-            if not issues:
-                lines.append("    not reviewed by the QA" if task.reviews == 0 else "    no issue reported")
-            blocks.append("\n".join(lines))
-        return "\n".join(blocks)
+            lines += _task_rows(task)
+        if self.code:
+            approved = {name for task in self.tasks if task.verification == "approved" for name in task.files}
+            lines.append("Files:")
+            lines += [f"  {name} — {'approved by the QA' if name in approved else 'not verified'}"
+                      for name in self.code]
+        if self.run_files is not None:
+            lines += [f"Run log: {self.run_files.run_log}", f"Cost report: {self.run_files.cost_report}",
+                      f"LangSmith: trace {self.run_files.run_id}"]
+        return "\n".join(lines)
+
+
+def _task_rows(task: TaskState) -> list[str]:
+    """Returns the rows of one task in the final report.
+
+    Args:
+        task: A task of the final state.
+
+    Returns:
+        Its line and, for a failed task that was reviewed, its blocking
+        issues (or "no issue reported").
+    """
+    if task.status == "done":
+        return [f"  {task.task_id} — done (approved by the QA)"]
+    if task.status == "pending":
+        return [f"  {task.task_id} — not attempted"]
+    kind = f" ({task.error_class})" if task.error_class else ""
+    reason = task.closed_reason or task.status
+    rows = [f"  {task.task_id} — {task.status}{kind}: {reason}; "
+            f"verification {task.verification}; stopped at review {task.reviews}"]
+    issues = task.qa_report.issues if task.qa_report else []
+    rows += [f"      [{i.severity}] {i.location}: {i.description}" for i in issues]
+    if not issues:
+        rows.append("      no issue reported" if task.reviews else "      not reviewed by the QA")
+    return rows

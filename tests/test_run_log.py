@@ -151,8 +151,8 @@ def test_ac_4_1_25_task_closed_by_guard(isolated_run, log_dir):
 
 
 @pytest.mark.parametrize("scenario, result, fragment", [
-    (_review_limit, "unresolved", "task_1 not approved"),
-    (_out_of_time, "unresolved", "not approved"),
+    (_review_limit, "partially_completed", "task_1 not approved"),
+    (_out_of_time, "partially_completed", "not approved"),
     (_pm_fails, "error", "PM down"),
     (_invalid_settings, "error", "QA_MAX_ITERATIONS"),
     (_unarchivable, "error", "cannot archive"),

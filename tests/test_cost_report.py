@@ -193,8 +193,8 @@ def _unarchivable(loop, monkeypatch):
 
 
 @pytest.mark.parametrize("scenario, result, fragment", [
-    (_review_limit, "unresolved", "task_1 not approved"),
-    (_out_of_time, "unresolved", "not approved"),
+    (_review_limit, "partially_completed", "task_1 not approved"),
+    (_out_of_time, "partially_completed", "not approved"),
     (_pm_fails, "error", "PM down"),
     (_invalid_settings, "error", "QA_MAX_ITERATIONS"),
     (_invalid_rates, "error", "bad_rates.json"),

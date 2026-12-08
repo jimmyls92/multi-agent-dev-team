@@ -252,7 +252,7 @@ def test_ac_3_3_30_loop_max_iterations(loop, monkeypatch, env, limit):
     task = final.tasks[0]
     assert (task.status, task.reviews) == ("failed", limit)
     assert qa.calls.count("task_1") == limit
-    assert final.outcome == "unresolved"
+    assert final.outcome == "partially_completed"
 
 
 @pytest.mark.timeout(120)
@@ -322,8 +322,10 @@ def test_ac_3_3_32_qa_failure_twice(loop):
     assert len(loop.prompts) == 2
     assert task.status == "failed"
     last = [m for m in final.messages if m.payload["task_id"] == "task_1"][-1]
-    assert (last.intent, last.payload["reason"]) == ("unresolved", "the QA could not review it")
-    assert final.outcome == "unresolved"
+    assert last.intent == "unresolved"
+    # IMP-030: the reason keeps the QA's last error.
+    assert last.payload["reason"] == "the QA could not review it: last error QA step 'MCP read' failed"
+    assert final.outcome == "partially_completed"
 
 
 def test_ac_3_3_33_protocol_error(loop, monkeypatch, caplog):
@@ -349,7 +351,7 @@ def test_ac_3_3_33_protocol_error(loop, monkeypatch, caplog):
     assert "protocol" in task_1.qa_report.issues[0].description.lower()
     assert task_2.status == "done"
     assert final.error == ""
-    assert final.outcome == "unresolved"
+    assert final.outcome == "partially_completed"
     assert all(m.correlation_id != "wrong-id" for m in final.messages)
 
 
@@ -363,7 +365,7 @@ def test_ac_3_3_34_next_task_after_failure(loop, monkeypatch):
     task_1, task_2 = final.tasks
     assert (task_1.status, task_1.reviews) == ("failed", 2)
     assert (task_2.status, task_2.reviews) == ("done", 1)
-    assert final.outcome == "unresolved"
+    assert final.outcome == "partially_completed"
 
 
 def test_ac_3_3_36_out_of_time(loop, monkeypatch):
@@ -386,7 +388,7 @@ def test_ac_3_3_36_out_of_time(loop, monkeypatch):
     assert qa.calls == []
     assert [t.status for t in final.tasks] == ["failed", "failed", "failed"]
     assert {t.closed_reason for t in final.tasks} == {"out of time"}
-    assert final.outcome == "unresolved"
+    assert final.outcome == "partially_completed"
     assert final.error == ""
     assert task_1.result is not None and "file_1.py" in final.code
     assert final.deadline_at and any("out of time" in note for note in final.progress)
@@ -459,4 +461,4 @@ def test_ac_3_3_44_qa_raises(loop):
     assert final.error == ""
     assert [t.status for t in final.tasks] == ["failed", "failed"]
     assert final.tasks[0].closed_reason == "QA error: RuntimeError: event loop is running"
-    assert final.outcome == "unresolved"
+    assert final.outcome == "partially_completed"

@@ -64,6 +64,7 @@ class TaskCost(BaseModel):
     task_id: str
     status: str
     closed_reason: str = ""
+    verification: str = "none"
     reviews: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -76,7 +77,8 @@ class CostReport(BaseModel):
 
     Attributes:
         run_id: Id of the run; the file is named after it.
-        result: ``success``, ``unresolved`` or ``error``, as ``main.py`` prints.
+        result: ``success``, ``partially_completed`` or ``error``, as
+            ``main.py`` prints (DEC-228).
         reason: Why the run ended that way; empty on success.
         agents: Totals per agent (``pm``, ``coder``, ``qa``).
         total: Totals of the whole run.
@@ -145,7 +147,8 @@ def build_report(
     for task in state.tasks:
         mine = _totals(r for r in records if r.task_id == task.task_id)
         tasks.append(TaskCost(
-            task_id=task.task_id, status=task.status, closed_reason=task.closed_reason, reviews=task.reviews,
+            task_id=task.task_id, status=task.status, closed_reason=task.closed_reason,
+            verification=task.verification, reviews=task.reviews,
             prompt_tokens=mine.prompt_tokens, completion_tokens=mine.completion_tokens,
             total_tokens=mine.total_tokens, cost_usd=mine.cost_usd,
         ))

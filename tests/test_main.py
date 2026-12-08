@@ -159,7 +159,7 @@ def test_ac_2_3_13_main_incomplete(isolated_run, monkeypatch, capsys):
     assert code == 1
     assert "· done ·" in _task_block(out, "task_1")
     assert "· failed ·" in _task_block(out, "task_2")
-    assert out.strip().splitlines()[-1] == "RESULT: unresolved — task_2 not approved"
+    assert out.strip().splitlines()[-1] == "RESULT: partially_completed — task_2 not approved"
     assert "[FINAL REPORT]" in out and "review limit reached" in out
     assert "RESULT: success" not in out
 
@@ -198,10 +198,10 @@ def _final(status: str, error: str = "") -> ProjectState:
     ("state", "verdict", "code"),
     [
         (_final("done"), "RESULT: success", 0),
-        (_final("failed"), "RESULT: unresolved — task_2 not approved", 1),
+        (_final("failed"), "RESULT: partially_completed — task_2 not approved", 1),
         (_final("done", "RuntimeError: API down"), "RESULT: error — RuntimeError: API down", 1),
     ],
-    ids=["success", "unresolved", "error"],
+    ids=["success", "partially_completed", "error"],
 )
 def test_ac_3_3_39_verdict(monkeypatch, capsys, state, verdict, code):
     monkeypatch.setattr(main_module, "run", lambda requirement: state)
@@ -211,10 +211,9 @@ def test_ac_3_3_39_verdict(monkeypatch, capsys, state, verdict, code):
     out = capsys.readouterr().out
     assert exit_code == code
     assert out.strip().splitlines()[-1] == verdict
-    if code == 0 or "error" in verdict:
-        assert "[FINAL REPORT]" not in out
-    else:
-        assert "[FINAL REPORT]" in out and "ISSUE-X" in out and "review 5" in out
+    assert "[FINAL REPORT]" in out  # DEC-228: every run has one
+    if "partially_completed" in verdict:
+        assert "ISSUE-X" in out and "review 5" in out
 
 
 @pytest.mark.parametrize("exec_timeout", ["1", "2"])

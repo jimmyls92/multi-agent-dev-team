@@ -3,8 +3,8 @@
 Covers spec `lab_4_2_resilience` AC-4.2-22 to AC-4.2-26 (DEC-223, DEC-228,
 DEC-246..DEC-248): one table decides whether a failure stops the run, closes
 its task or skips Reflect; the node guard applies it and records it in the
-span and the run log. ``verification`` and the ``partially_completed``
-result arrive in T5.
+span and the run log. T5 adds ``verification`` and the
+``partially_completed`` result.
 """
 
 import logging
@@ -113,6 +113,7 @@ def test_ac_4_2_23_close_task_and_continue(isolated_run):
     assert _nodes(tracer, "task_1") == ["coder"]
     assert second.status == "done"
     assert state.error == ""
+    assert first.verification == "none" and state.outcome == "partially_completed"
     assert not any(name.startswith("file_1") for name in state.code)
 
 
@@ -129,7 +130,7 @@ def test_ac_4_2_24_open_circuit_no_crash(isolated_run, monkeypatch, caplog):
     assert len(coder.calls) == 3 * ATTEMPTS
     assert [t.status for t in state.tasks] == ["failed"] * 4
     assert [t.error_class for t in state.tasks] == ["transient"] * 3 + ["circuit_open"]
-    assert state.error == ""
+    assert state.error == "" and state.outcome == "partially_completed"
     assert any("closed -> open" in m for m in caplog.messages)
     assert not [r for r in caplog.records if r.exc_info and r.name.startswith(("orchestration", "agents"))]
 

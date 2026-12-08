@@ -47,6 +47,8 @@ class SpanMetadata(BaseModel):
         task_status: ``done`` or ``failed`` on the QA span that closes a task.
         closed_reason: Why a task closed ``failed``, on that same span or on
             the span of a node whose failure closed it.
+        verification: How the task's code was checked, on the QA span that
+            closes a task (DEC-232).
         error_class: Class of the node's failure; None when it did not fail.
         degradation: What the run did about it: ``stop_run``,
             ``close_task`` or ``skip`` (DEC-228).
@@ -63,6 +65,7 @@ class SpanMetadata(BaseModel):
     tool_errors: int | None = None
     task_status: str | None = None
     closed_reason: str | None = None
+    verification: str | None = None
     error_class: str | None = None
     degradation: str | None = None
 

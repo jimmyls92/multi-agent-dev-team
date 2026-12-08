@@ -81,4 +81,4 @@ def test_ac_3_3_37_step_limit(loop, monkeypatch):
     limit = 1 + MAX_TASKS * 2 * 3 + 3
     assert final.error == f"Run stopped: step limit of {limit} reached."
     assert [t.status for t in final.tasks] == ["failed", "failed"]
-    assert final.outcome == "unresolved"
+    assert final.outcome == "error"  # DEC-228: the step limit is the system failing

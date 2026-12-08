@@ -1619,6 +1619,8 @@ Review = Callable[[TaskSpec], Awaitable[QAReport] | QAReport]
 
 QA_FAILED_REASON = "the QA could not review it"
 LIMIT_REASON = "review limit reached"
+REASON_ERROR_CHARS = 300
+"""Most characters of the QA's last error kept in a task's ``closed_reason`` (IMP-030)."""
 PROTOCOL_REASON = "A2A protocol error"
 
 
@@ -1688,6 +1690,37 @@ def _verdict_message(request: A2AMessage, intent: str, payload: dict) -> A2AMess
                       correlation_id=request.correlation_id)
 
 
+def _closed_reason(report: QAReport) -> str:
+    """Returns why the QA could not review a task, with its last error (IMP-030, DEC-249).
+
+    Args:
+        report: The report of the QA's last try, holding its ``qa`` issues.
+
+    Returns:
+        ``the QA could not review it: last error ...``, the error cut to
+        ``REASON_ERROR_CHARS``; the bare reason when there is no issue.
+    """
+    errors = [issue.description for issue in report.issues if issue.source == "qa"]
+    if not errors:
+        return QA_FAILED_REASON
+    return f"{QA_FAILED_REASON}: last error {errors[-1][:REASON_ERROR_CHARS]}"
+
+
+def _verification(report: QAReport) -> str:
+    """Returns how the task's code was checked in one review (DEC-232, DEC-250).
+
+    Args:
+        report: The review's report.
+
+    Returns:
+        ``approved`` when the tests pass; ``unverified`` when the report
+        holds only the QA's own failures; ``rejected`` otherwise.
+    """
+    if report.approved:
+        return "approved"
+    return "unverified" if _qa_failed(report) else "rejected"
+
+
 def _verdict(report: QAReport, review: int, limit: int, qa_failed: bool) -> tuple[str, str, str]:
     """Returns the intent, the task's status and the reason for one review (DEC-176, DEC-178).
 
@@ -1703,7 +1736,7 @@ def _verdict(report: QAReport, review: int, limit: int, qa_failed: bool) -> tupl
     if report.approved:
         return "approved", "done", ""
     if qa_failed:
-        return "unresolved", "failed", QA_FAILED_REASON
+        return "unresolved", "failed", _closed_reason(report)
     if review >= limit:  # DEC-163: no review n + 1 after the limit
         return "unresolved", "failed", LIMIT_REASON
     return "fix_instruction", "in_progress", ""
@@ -1829,6 +1862,7 @@ def make_qa_node(review: Review | None = None) -> Callable[[ProjectState, Runtim
             reviews=asked.review,
             qa_report=report,
             closed_reason=reason,  # DEC-198: empty unless the task closes unapproved
+            verification=_verification(report),  # DEC-232
             history=[*task.history, _record(task, asked.review, report)],
         )
         return {"tasks": tasks_update, "progress": [note], "error": "", **update}

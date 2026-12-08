@@ -566,7 +566,7 @@ Task status: todo | map | in progress | review | done
   swaps `default_sleep`). An invalid plan from `with_structured_output` is
   class `unknown` and is retried as a new call.
 
-### T4 — Degradation in the node guard · review
+### T4 — Degradation in the node guard · done (4fecab2)
 
 - **Covers:** AC-4.2-22 to AC-4.2-26
 - **Map** (approved 2026-12-08): `degrade(error, node)` in
@@ -589,12 +589,21 @@ Task status: todo | map | in progress | review | done
   skipped; the QA raising closes its task), AC-3.2-23 (`run_qa` raises
   `StructuredError`), AC-4.1-18 and AC-4.1-25 (the run goes on to task 2).
 
-### T5 — Results, verification and final report · todo
+### T5 — Results, verification and final report · done
 
 - **Covers:** AC-4.2-27 to AC-4.2-31
-- **Map:** `state.py` (`verification`, `verdict`, report), `main.py`,
-  `run_log.py`, `cost_report.py`, `telemetry.py` (root metadata), the QA's
-  reason, README wording
+- **Map** (approved by Claude on the user's delegation, 2026-12-08):
+  `RunResult` and `verdict`/`outcome` with `partially_completed`;
+  `TaskState.verification` set by each QA review and by a failed QA node
+  (DEC-250); `ProjectState.run_files` and a final report printed on every run
+  (DEC-251); `annotate_root` after every step and the QA's last error in the
+  reason (DEC-249); `verification` in `task_closed`, the cost report and the
+  QA span; README section "Success, partially completed or error".
+- **Run:** `pytest tests/test_final_report.py`
+- **Review notes:** old tests now read `partially_completed`; the step-limit
+  test expects `error` (the run's `error` is set); the QA-failed reason keeps
+  the last error; AC-4.2-23/24 assert `verification="none"` and
+  `partially_completed`.
 
 ### T6 — Degraded Coder pass goes to the QA · todo
 

@@ -131,7 +131,7 @@ def test_ac_4_1_20_unwritable_outputs(loop, monkeypatch, caplog, tmp_path):
 
     state = _run(_review_limit, monkeypatch)
 
-    assert _summary(state) == expected and state.outcome == "unresolved"
+    assert _summary(state) == expected and state.outcome == "partially_completed"
     assert _verdict(state) == _verdict(_run(_review_limit, monkeypatch))
     messages = " ".join(r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
     assert str(blocker / "cost_reports") in messages

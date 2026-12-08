@@ -172,7 +172,7 @@ def test_ac_3_3_38_outcome_and_report():
     done = ProjectState(**{**data, "tasks": [_closed(data, 1, "done", reviews=1)]})
 
     assert done.outcome == "success"
-    assert done.final_report() == ""
+    assert "Result: success" in done.final_report() and "task_1 — done" in done.final_report()
 
     tasks = [
         _closed(data, 1, "failed", "review limit reached", 5, "ISSUE-LIMIT"),
@@ -183,13 +183,13 @@ def test_ac_3_3_38_outcome_and_report():
     open_run = ProjectState(**{**data, "tasks": tasks})
     report = open_run.final_report()
 
-    assert open_run.outcome == "unresolved"
+    assert open_run.outcome == "partially_completed"
     for k, (reason, review, issue) in enumerate([
         ("review limit reached", 5, "ISSUE-LIMIT"),
         ("the QA could not review it", 1, "ISSUE-QA"),
         ("A2A protocol error", 2, "ISSUE-PROTOCOL"),
         ("out of time", 0, "not reviewed"),
     ], start=1):
-        [block] = [b for b in report.split("\n- ") if b.lstrip("- ").startswith(f"task_{k} ")]
+        [block] = [b for b in report.split("\n  task_") if b.startswith(f"{k} ")]
         assert reason in block and f"review {review}" in block and issue in block
-    assert '"outcome":"unresolved"' in open_run.model_dump_json()
+    assert '"outcome":"partially_completed"' in open_run.model_dump_json()

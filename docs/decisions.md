@@ -4936,7 +4936,8 @@ A decision can mix bases; then each part states its own.
   is unchanged because any task that is not `done` is not a success.
 - Alternatives: a new `unverified` status (touches routers, verdict and
   telemetry, and still mixes the other two cases).
-- Code: pending (Lab 4.2)
+- Code: `orchestration/state.py::TaskState.verification`; `agents/qa_agent.py::_verification`;
+  `orchestration/node_guard.py::_failure_update` (a failed QA is `unverified`)
 
 ### DEC-233 Retries and the breaker wrap each model call in a `wrap_model_call` middleware
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -5212,3 +5213,51 @@ A decision can mix bases; then each part states its own.
 - Alternatives: the class inside the text of `closed_reason`.
 - Code: `orchestration/state.py::TaskState`, `orchestration/tracing.py::SpanMetadata`,
   `orchestration/run_log.py::NodeLine`, `TaskClosedLine`
+
+### DEC-249 The result goes on the root span after every step; the QA's last error is kept
+- Date: 2026-12-08 · Area: Observability (Lab 4.2, T5) · Status: accepted
+- Basis: Preferred; implements IMP-029 and IMP-030
+- Context: the root trace closes when the graph ends, so its metadata cannot
+  be written after the run. "the QA could not review it" lost its cause.
+- Decision: after every step of the stream, `RunTelemetry.annotate_root`
+  writes `result`, `reason`, `tasks_done`, `tasks_failed` and a
+  `result:<value>` tag on the root run held by each tracer (LangSmith's, a
+  test's); the last step leaves the final values. A failure is logged and
+  skipped (DEC-211). A run stopped by the step limit is marked by its last
+  completed step. The QA's closing reason is `the QA could not review it:
+  last error <issue>` cut to 300 characters, so the log and the cost report
+  keep it.
+- Why: no change to the graph's topology and one path for LangSmith and the
+  tests.
+- Alternatives: a `finish` node (changes the graph); a PATCH to LangSmith
+  after the run (a second path, untestable offline).
+- Code: `orchestration/telemetry.py::RunTelemetry.annotate_root`,
+  `orchestration/graph.py::_run`, `agents/qa_agent.py::_closed_reason`
+
+### DEC-250 `verification` is the QA's last verdict on the task
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T5) · Status: accepted
+- Basis: Preferred; completes DEC-232
+- Context: a task can close for reasons other than a QA verdict (out of time,
+  a failed call), and a correction pass starts from a rejected version.
+- Decision: every QA review sets `verification` (`approved`, `rejected`, or
+  `unverified` when the report holds only the QA's own failures); a failure
+  of the QA node sets `unverified`; anything else keeps the last value, so a
+  task never reviewed stays `none`. The final report marks a file "approved by
+  the QA" only when its task's `verification` is `approved`.
+- Why: one simple rule; the report never calls unchecked code approved.
+- Alternatives: compute it at the end from the history (more rules, same result).
+- Code: `agents/qa_agent.py::_verification`, `orchestration/node_guard.py::_failure_update`
+
+### DEC-251 The final state carries where the run left its records
+- Date: 2026-12-08 · Area: Observability (Lab 4.2, T5) · Status: accepted
+- Basis: Preferred
+- Context: the final report must name the run log, the cost report and the
+  trace; `main.py` only gets the state.
+- Decision: `ProjectState.run_files` (`run_id`, which is the root trace's id,
+  `run_log`, `cost_report`) is set by `run()` before the telemetry closes.
+  Every run prints `[FINAL REPORT]`: the result, one row per task, each file's
+  state and those paths.
+- Why: typed, and `main.py` does not rebuild paths from the environment.
+- Alternatives: rebuild the paths in `main.py` (duplicates the telemetry's rules).
+- Code: `orchestration/state.py::RunFiles`, `ProjectState.final_report`,
+  `orchestration/telemetry.py::RunTelemetry.run_files`
