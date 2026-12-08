@@ -56,7 +56,7 @@ def _span_metadata(
         The metadata; optional fields are left out when empty. A QA that
         closes the task also says how it ended.
     """
-    extra: dict = {}
+    extra: dict = {"retries": stats.retries}  # DEC-225: always present, 0 included
     if task is not None:
         extra.update(task_id=task.task_id, review_n=task.reviews + 1)
     if stats.tools:

@@ -59,6 +59,7 @@ from agents.llm_helpers import PYTHON_ENVIRONMENT
 from llm_client import get_chat_model
 from memory import SlidingWindowBuffer, build_context, store_memory, store_outcome
 from orchestration.a2a import inbox, payload_model
+from orchestration.error_handling import call_resilient, model_key, resilient_model_call
 from orchestration.node_guard import guard_node
 from orchestration.settings import RunSettings, load_run_settings
 from orchestration.state import (
@@ -337,6 +338,9 @@ def build_agent(model: BaseChatModel | None = None):
             inject_context,
             validate_tool_call,
             require_tool_call,
+            # DEC-233: the innermost wrap_model_call, so a retry repeats the
+            # model call only, not the memory query of inject_context.
+            resilient_model_call,
             ModelCallLimitMiddleware(run_limit=MAX_ITERATIONS, exit_behavior="end"),
         ],
         response_format=ToolStrategy(Finish),
@@ -569,13 +573,14 @@ def make_plan(task: str, window: SlidingWindowBuffer, model: BaseChatModel | Non
         The plan, validated with Pydantic (C4.6).
 
     Raises:
-        Exception: API errors and an invalid plan propagate (DEC-027).
+        StructuredError: When the call fails for good after its retries
+            (DEC-233); an invalid plan is a failure too (DEC-027).
     """
     messages = build_context(task, window, system_prompt=PLAN_SYSTEM_PROMPT)
-    planner = (model or get_chat_model(MODEL)).with_structured_output(
-        Plan, method="function_calling"
-    )
-    plan = planner.invoke(convert_to_messages(messages))
+    chat_model = model or get_chat_model(MODEL)
+    planner = chat_model.with_structured_output(Plan, method="function_calling")
+    prompt = convert_to_messages(messages)
+    plan = call_resilient(model_key(chat_model), lambda: planner.invoke(prompt))  # DEC-233
     logger.info("Plan:\n%s", plan.render())
     return plan
 

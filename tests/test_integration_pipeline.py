@@ -19,7 +19,7 @@ from main import DEMO_REQUIREMENT
 from orchestration.graph import run
 from tests.api_fixture import check_in_process, check_real_server, find_api
 from tests.coder_helpers import all_text, approve_all, clean_evaluation, successful_task
-from tests.fakes import ScriptedChatModel
+from tests.fakes import ScriptedChatModel, provider_down
 from tests.test_pm_agent import _draft, _spec_reply, _tasks_reply, _valid_tasks
 
 REQUIREMENT = "Build an echo API"
@@ -89,7 +89,7 @@ def test_ac_2_3_6_pm_to_coder_handoff(isolated_run):
 
 
 def test_ac_2_3_7_pm_failure_skips_coder(isolated_run):
-    pm = ScriptedChatModel([RuntimeError("API down")])
+    pm = ScriptedChatModel(provider_down("API down"))
     coder = ScriptedChatModel([])
 
     final = run(REQUIREMENT, pm_model=pm, coder_model=coder, qa_review=approve_all)

@@ -38,6 +38,8 @@ class SpanMetadata(BaseModel):
         token_count: Prompt plus completion tokens of the node's calls.
         tool_calls: Tool calls the node made.
         duration_ms: Time the node took, in milliseconds.
+        retries: Retries of its LLM, tool and MCP calls; 0 when none
+            (DEC-225).
         task_id: Task the node worked on; None for the PM.
         review_n: The k-th pass or review of the task; None for the PM.
         tool_calls_by_name: Tool calls by name; None when there were none.
@@ -50,6 +52,7 @@ class SpanMetadata(BaseModel):
     token_count: int
     tool_calls: int
     duration_ms: float
+    retries: int = 0
     task_id: str | None = None
     review_n: int | None = None
     tool_calls_by_name: dict[str, int] | None = None
@@ -95,7 +98,7 @@ def make_span_metadata(
         token_count: Prompt plus completion tokens.
         tool_calls: Tool calls made.
         duration_ms: Duration in milliseconds.
-        **extra: Optional fields: ``task_id``, ``review_n``,
+        **extra: Optional fields: ``retries``, ``task_id``, ``review_n``,
             ``tool_calls_by_name``, ``tool_errors``, ``task_status``,
             ``closed_reason``.
 

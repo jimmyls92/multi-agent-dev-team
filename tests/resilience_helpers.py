@@ -66,6 +66,14 @@ class FakeTime:
         self.sleeps.append(seconds)
         self.now += seconds
 
+    async def async_sleep(self, seconds: float) -> None:
+        """Records a wait like ``sleep``, without blocking the event loop.
+
+        Args:
+            seconds: Seconds to wait.
+        """
+        self.sleep(seconds)
+
     def random(self) -> float:
         """Returns the fixed random value."""
         return self.value
@@ -120,5 +128,5 @@ def make_resilience(fake: FakeTime, deadline: float | None = None, **settings) -
     """
     return RunResilience(
         settings=load_run_settings(settings), deadline=deadline,
-        clock=fake.clock, sleep=fake.sleep, random=fake.random,
+        clock=fake.clock, sleep=fake.sleep, random=fake.random, async_sleep=fake.async_sleep,
     )

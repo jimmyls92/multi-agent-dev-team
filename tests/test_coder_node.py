@@ -23,7 +23,7 @@ from tests.coder_helpers import (
     unsuccessful_task,
     with_statuses,
 )
-from tests.fakes import ScriptedChatModel, tool_call_reply
+from tests.fakes import ScriptedChatModel, provider_down, tool_call_reply
 
 
 def _run_node(state: ProjectState, model: ScriptedChatModel) -> tuple[dict, ProjectState]:
@@ -195,7 +195,7 @@ def test_ac_2_2_6_code_from_written_files(isolated_run):
 
 
 def test_ac_2_2_7_fatal_error_in_state(isolated_run, caplog):
-    model = ScriptedChatModel([RuntimeError("API down")])
+    model = ScriptedChatModel(provider_down("API down"))
 
     with caplog.at_level(logging.ERROR):
         update, state = _run_node(two_task_state(), model)

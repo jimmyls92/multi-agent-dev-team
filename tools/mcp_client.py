@@ -31,6 +31,7 @@ from mcp.client.stdio import stdio_client
 from mcp.shared.exceptions import McpError
 from pydantic import AnyUrl
 
+from orchestration.error_handling import acall_resilient
 from orchestration.tracing import traced_tool
 
 from . import handlers
@@ -246,14 +247,37 @@ async def read_multiple_files(
             ``tools.handlers.CODER_WORKSPACE_DIR``.
         errlog: Where the server's stderr goes; must be a real file.
 
+    The whole read is one call for ``acall_resilient`` with the key ``mcp``:
+    after a failure the session is broken, so a retry opens a new one and
+    reads every file again (DEC-244).
+
     Returns:
         The contents of the files the server read and the reasons of the
         ones it rejected. Rejections are told apart by the result's error
         flag, not by its text.
 
     Raises:
-        McpError: If the server does not answer within ``MCP_TIMEOUT``
-            seconds or closes the connection (DEC-135).
+        StructuredError: When the read fails for good: the server did not
+            answer within ``MCP_TIMEOUT`` seconds, closed the connection
+            (DEC-135) or could not be started, after the retries; or the
+            ``mcp`` breaker is open.
+    """
+    return await acall_resilient("mcp", lambda: _read_files(filenames, workspace, errlog))
+
+
+async def _read_files(filenames: list[str], workspace: Path | None, errlog: TextIO) -> FilesRead:
+    """Reads several workspace files through one new stdio session: one attempt.
+
+    Args:
+        filenames: Paths relative to the workspace.
+        workspace: Folder the server serves; None uses the default.
+        errlog: Where the server's stderr goes.
+
+    Returns:
+        What the server read and what it rejected.
+
+    Raises:
+        McpError: If the server does not answer or closes the connection.
         OSError: If the server process cannot be started.
         ValueError: If ``MCP_TIMEOUT`` is invalid.
     """

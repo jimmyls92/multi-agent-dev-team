@@ -37,7 +37,7 @@ from agents.qa_agent import (
 )
 from orchestration.state import QAReport, TaskCriterion, TaskSpec
 from tools.code_executor import PytestResult
-from tests.fakes import ScriptedChatModel, tool_call_reply
+from tests.fakes import ScriptedChatModel, provider_down, tool_call_reply
 
 LINKED_LIST = '''class LinkedList:
     def __init__(self):
@@ -403,7 +403,7 @@ async def test_ac_3_2_23_mcp_server_cannot_start(task, settings, coder_dir, tmp_
 
 @pytest.mark.timeout(60)
 async def test_ac_3_2_23_model_raises(task, settings, coder_dir, tmp_path):
-    model = ScriptedChatModel([RuntimeError("provider down")])
+    model = ScriptedChatModel(provider_down("provider down"))
 
     report = await _run_qa(task, model, settings, coder_dir, tmp_path / "server.log")
 

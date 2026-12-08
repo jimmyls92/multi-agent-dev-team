@@ -4711,8 +4711,8 @@ A decision can mix bases; then each part states its own.
 - Why: failures that cannot change are seen at once and with their reason; one
   `POLICY` table can be audited and tested whole.
 - Alternatives: retry every failure (wastes calls on permanent errors).
-- Code: `orchestration/error_handling.py::classify_error`, `_POLICY`; the
-  tool side is pending (T3)
+- Code: `orchestration/error_handling.py::classify_error`, `_POLICY`;
+  `tools/handlers.py::_infrastructure_retried` (tools retry `transient` only)
 
 ### DEC-221 Backoff starts at 1 s, doubles, has jitter and a cap, and never passes `RUN_TIMEOUT`
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -4795,7 +4795,9 @@ A decision can mix bases; then each part states its own.
   report still counts only the calls that answered (IMP-027 covers the rest).
 - Why: direct evidence for the evaluator and quick diagnosis.
 - Alternatives: log only (not queryable in traces).
-- Code: pending (Lab 4.2)
+- Code: `orchestration/usage.py::count_retry`, `NodeStats.retries`;
+  `orchestration/node_guard.py::_span_metadata`; `SpanMetadata.retries`,
+  `NodeLine.retries`
 
 ### DEC-226 The breaker counts calls that fail after their retries, not attempts
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -4953,7 +4955,9 @@ A decision can mix bases; then each part states its own.
 - Alternatives: a wrapper chat model returned by `get_chat_model` (fake models
   bypass it, and it must re-implement `bind_tools` and
   `with_structured_output`).
-- Code: pending (Lab 4.2)
+- Code: `orchestration/error_handling.py::resilient_model_call`; used in
+  `agents/llm_helpers.py::structured_call`, `agents/coder_agent.py::build_agent`
+  and `make_plan`
 
 ### DEC-234 The OpenAI client does not retry; our backoff honours `Retry-After`
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -4971,7 +4975,7 @@ A decision can mix bases; then each part states its own.
 - Alternatives: keep both layers (breaks the limit of 3 and the counts); keep
   only the SDK's (no log, no deadline, no retry of unknown errors, DEC-227).
 - Code: `orchestration/error_handling.py::_retry_after` (also reads
-  `retry-after-ms`); `max_retries=0` is pending (T3)
+  `retry-after-ms`); `llm_client.py::_cached_model` (`max_retries=0`)
 
 ### DEC-235 Breakers live per run; a breaker left open starts the next run as "suspect"
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -5107,3 +5111,56 @@ A decision can mix bases; then each part states its own.
   ending anyway.
 - Alternatives: count it as a failed call.
 - Code: `orchestration/error_handling.py::CircuitBreaker.record_failure`
+
+### DEC-243 Local tools retry infrastructure failures only, and have no breaker
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T3) · Status: accepted
+- Basis: Preferred; applies DEC-220 to tools
+- Context: `call_resilient` always used a breaker and retried `unknown`
+  errors. A local tool (read or write a file, run a script) has no remote
+  service that can be down, and an unexpected error in a tool is a bug that
+  repeating will not fix.
+- Decision: `call_resilient` takes `retryable` and `breaker`. `dispatch_tool`
+  calls it with `retryable={"transient"}` and `breaker=False`: an `OSError`
+  that escapes a tool is retried up to 3 times; anything else fails at once
+  and becomes the usual "Error: ..." observation. A tool's result (a script
+  that fails, a failing `pytest`) is not an exception and never repeats.
+- Why: no calls wasted on errors that cannot change, and a disk that fails
+  for a moment does not block the tools for 30 s.
+- Alternatives: the default policy with a breaker per tool (retries bugs,
+  and an open breaker would stop the Coder on a local failure).
+- Code: `orchestration/error_handling.py::call_resilient`,
+  `tools/handlers.py::_infrastructure_retried`
+- Note: the lab's `read_file` and `write_file` already turn their own errors
+  into text, so in practice the retry covers what escapes them (e.g. a
+  subprocess that cannot start).
+
+### DEC-244 The MCP read retries asynchronously and as a whole
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T3) · Status: accepted
+- Basis: Preferred
+- Context: the QA's MCP read is `async`; a blocking `sleep` would stall the
+  event loop. After an `McpError` the stdio session is broken.
+- Decision: `acall_resilient` shares every rule with `call_resilient`
+  (`_Attempts`: breaker, deadline, classification, backoff, log, count) and
+  only waits with `async_sleep`. `read_multiple_files` is one call with the
+  key `mcp`: a retry opens a new session and reads every file again.
+- Why: one policy, two ways of waiting; a retry over a broken session would
+  fail anyway.
+- Alternatives: run the sync wrapper in a thread (more moving parts); retry
+  each file (needs a live session).
+- Cost: a file read before the failure is read again and shows twice in the
+  trace, which is what happened.
+- Code: `orchestration/error_handling.py::acall_resilient`, `_Attempts`;
+  `tools/mcp_client.py::read_multiple_files`
+
+### DEC-245 A model's breaker key is its model id, or its class name for a fake
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T3) · Status: accepted
+- Basis: Preferred; completes DEC-233
+- Context: the middleware gets the model of each request; real models carry
+  their id in `model_name`, test fakes may not.
+- Decision: `model_key` returns `model_name` (or `model`) when it is a
+  non-empty string, else the class name.
+- Why: the same code path for real and fake models, so tests exercise the
+  real one (DEC-233).
+- Alternatives: a fixed key per agent (one failing model would block another
+  agent that shares nothing with it).
+- Code: `orchestration/error_handling.py::model_key`

@@ -528,7 +528,7 @@ Task status: todo | map | in progress | review | done
   fit before the deadline is not shortened; the call ends with `deadline`.
   A status error not in the table (e.g. 409) is `unknown`.
 
-### T2 — Circuit breaker and per-run registry · review
+### T2 — Circuit breaker and per-run registry · done (d8c0d01)
 
 - **Covers:** AC-4.2-10 to AC-4.2-15
 - **Map** (approved 2026-12-08):
@@ -547,13 +547,24 @@ Task status: todo | map | in progress | review | done
   outside a run one default context keeps the breakers (DEC-240). Extra
   tests beyond the AC cover these three.
 
-### T3 — Wire every LLM, tool and MCP call · todo
+### T3 — Wire every LLM, tool and MCP call · review
 
 - **Covers:** AC-4.2-16 to AC-4.2-21
-- **Map:** the middleware in `agents/llm_helpers.py` and
-  `agents/coder_agent.py`, the planning call, `llm_client.py`
-  (`max_retries=0`), `tools/handlers.py`, `tools/mcp_client.py`, `retries`
-  in `NodeStats`, the span and the log line
+- **Map** (approved 2026-12-08): `resilient_model_call` (a `wrap_model_call`
+  middleware), `acall_resilient` and `model_key` in `error_handling.py`; the
+  middleware in `structured_call` and in the Coder's `create_agent` (innermost
+  `wrap_model_call`); the planning call through `call_resilient`;
+  `ChatOpenAI(max_retries=0)`; `dispatch_tool` retries `transient` only, no
+  breaker (DEC-243); the whole MCP read retried with the key `mcp`
+  (DEC-244); breaker key = model id or the fake's class name (DEC-245);
+  `retries` in `NodeStats`, the span and the run-log line, always present.
+- **Run:** `pytest tests/test_resilient_calls.py`
+- **Review notes:** tests that faked a provider down with a single
+  exception now script it for every attempt (`tests/fakes.py::provider_down`,
+  `MAX_RETRIES + 1` errors), since the error is retried; AC-2.2-14 counts
+  the call's 4 attempts instead of 1 (the second task still never starts). Retry waits are a no-op in every test (`conftest.py`
+  swaps `default_sleep`). An invalid plan from `with_structured_output` is
+  class `unknown` and is retried as a new call.
 
 ### T4 — Degradation in the node guard · todo
 

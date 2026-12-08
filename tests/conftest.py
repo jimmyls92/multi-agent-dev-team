@@ -35,6 +35,7 @@ import agents.pm_agent
 import agents.qa_agent
 import memory
 import tools.handlers
+from orchestration import error_handling
 from orchestration.error_handling import reset_default_resilience
 from tools.mcp_server import server
 
@@ -192,15 +193,32 @@ def _fresh_coder_agent():
 
 
 @pytest.fixture(autouse=True)
-def _fresh_resilience():
-    """Drops the default resilience context before and after every test (DEC-240).
+def _fresh_resilience(monkeypatch):
+    """Drops the default resilience context and makes retry waits instant (DEC-240).
 
     Outside a run, breakers live in one process-wide context; clearing it
-    keeps a breaker opened by one test from failing the next.
+    keeps a breaker opened by one test from failing the next. Every new
+    context, a run's included, waits with a no-op, so a retried fake does
+    not make a test sleep.
+
+    Args:
+        monkeypatch: Pytest's monkeypatch fixture.
 
     Yields:
         Control to the test.
     """
+    waits: list[float] = []
+
+    async def no_async_wait(seconds: float) -> None:
+        """Records an async wait without waiting.
+
+        Args:
+            seconds: Seconds asked for.
+        """
+        waits.append(seconds)
+
+    monkeypatch.setattr(error_handling, "default_sleep", waits.append)
+    monkeypatch.setattr(error_handling, "default_async_sleep", no_async_wait)
     reset_default_resilience()
     yield
     reset_default_resilience()

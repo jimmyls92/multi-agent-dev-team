@@ -49,10 +49,12 @@ class NodeStats:
         tokens: Prompt plus completion tokens of the calls made so far.
         tools: Tool calls by tool name.
         tool_errors: Tool calls that returned an error.
+        retries: Retries of LLM, tool and MCP calls (DEC-225).
     """
     tokens: int = 0
     tools: Counter = field(default_factory=Counter)
     tool_errors: int = 0
+    retries: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def add_tokens(self, n: int) -> None:
@@ -75,6 +77,11 @@ class NodeStats:
             self.tools[name] += 1
             self.tool_errors += int(error)
 
+    def add_retry(self) -> None:
+        """Adds one retry."""
+        with self._lock:
+            self.retries += 1
+
 
 # The node execution that is running; set by the node guard (DEC-213).
 current_stats: ContextVar[NodeStats | None] = ContextVar("current_stats", default=None)
@@ -91,6 +98,13 @@ def count_tool(name: str, error: bool = False) -> None:
     stats = current_stats.get()
     if stats is not None:
         stats.add_tool(name, error)
+
+
+def count_retry() -> None:
+    """Counts one retry in the node execution that is running, if any (DEC-225)."""
+    stats = current_stats.get()
+    if stats is not None:
+        stats.add_retry()
 
 
 class UsageRecord(BaseModel):

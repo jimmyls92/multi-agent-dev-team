@@ -21,7 +21,7 @@ import main as main_module
 from main import main
 from orchestration.state import Issue, ProjectState, QAReport
 from tests.coder_helpers import approving_review_steps, successful_task, unsuccessful_task
-from tests.fakes import ScriptedChatModel
+from tests.fakes import ScriptedChatModel, provider_down
 from tests.test_pm_agent import _draft, _spec_reply, _tasks_reply, _valid_tasks
 
 
@@ -59,7 +59,7 @@ def test_ac_2_1_18_main_output_and_exit_code(isolated_run, monkeypatch, capsys):
     ]:
         assert note in out
 
-    _use_model(monkeypatch, ScriptedChatModel([RuntimeError("API down")]))
+    _use_model(monkeypatch, ScriptedChatModel(provider_down("API down")))
 
     code = main(["Build an echo API"])
 
@@ -165,7 +165,7 @@ def test_ac_2_3_13_main_incomplete(isolated_run, monkeypatch, capsys):
 
 
 def test_ac_2_3_14_main_error(isolated_run, monkeypatch, capsys):
-    _use_model(monkeypatch, ScriptedChatModel([RuntimeError("API down")]))
+    _use_model(monkeypatch, ScriptedChatModel(provider_down("API down")))
 
     code = main(["Build an echo API"])
 

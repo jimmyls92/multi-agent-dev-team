@@ -28,13 +28,17 @@ import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Callable
+from typing import Callable, TypeVar
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from orchestration.error_handling import call_resilient
+
 from .code_executor import ExecutionResult, exec_python, run_python
 from .file_io import read_file, write_file
+
+T = TypeVar("T")
 
 load_dotenv()
 
@@ -286,6 +290,27 @@ class ToolOutcome(BaseModel):
     execution: ExecutionResult | None = None
 
 
+def _infrastructure_retried(name: str, call: Callable[[], T]) -> T:
+    """Returns the result of a tool call, retried only on infrastructure failures (DEC-220, DEC-243).
+
+    An ``OSError`` that escapes the tool is ``transient`` and retried; any
+    other failure is not. A tool's own result (a script that fails, an
+    "Error: ..." text) is not an exception, so it is never repeated. Local
+    tools have no breaker.
+
+    Args:
+        name: Tool name, for the log.
+        call: The tool call.
+
+    Returns:
+        What the tool returns.
+
+    Raises:
+        StructuredError: When the call fails for good.
+    """
+    return call_resilient(name, call, retryable=frozenset({"transient"}), breaker=False)
+
+
 def dispatch_tool(name: str, args: object) -> ToolOutcome:
     """Runs a tool requested by the LLM without ever raising (DEC-062).
 
@@ -324,8 +349,8 @@ def dispatch_tool(name: str, args: object) -> ToolOutcome:
             call = _server_start(parsed.path)
             if call is not None:  # DEC-116: a server never ends; it is not run
                 return ToolOutcome(observation=_server_refusal(parsed.path, call))
-            execution = run_python(**parsed.model_dump())
+            execution = _infrastructure_retried(name, lambda: run_python(**parsed.model_dump()))
             return ToolOutcome(observation=execution.output, execution=execution)
-        return ToolOutcome(observation=TOOL_HANDLERS[name](**args))
+        return ToolOutcome(observation=_infrastructure_retried(name, lambda: TOOL_HANDLERS[name](**args)))
     except Exception as e:
         return ToolOutcome(observation=f"Error: tool '{name}' failed: {e}")

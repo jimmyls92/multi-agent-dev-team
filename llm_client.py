@@ -60,8 +60,8 @@ def get_chat_model(model: str) -> ChatOpenAI:
     LLM_TIMEOUT (seconds per request, default 60) from the environment. The
     timeout is read on every call, so a new value applies to the next run
     (DEC-166, DEC-190). The model is a parameter so each agent can use a
-    different one (C4.5). Retries stay at ``ChatOpenAI``'s defaults until
-    Module 4 (C4.2).
+    different one (C4.5). The client makes no retries of its own: every
+    call is retried by ``call_resilient`` (C4.2, DEC-234).
 
     Args:
         model: OpenRouter model id, for example ``"openai/gpt-4.1-mini"``.
@@ -95,4 +95,5 @@ def _cached_model(model: str, timeout: int) -> ChatOpenAI:
         base_url=os.getenv("OPENROUTER_BASE_URL", DEFAULT_BASE_URL),
         api_key=_require_api_key(),
         timeout=timeout,
+        max_retries=0,  # DEC-234: call_resilient is the only retry layer
     )

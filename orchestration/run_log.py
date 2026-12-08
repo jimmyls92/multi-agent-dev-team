@@ -40,6 +40,7 @@ class NodeLine(_Line):
         duration_ms: Time the node took.
         token_count: Prompt plus completion tokens of its calls.
         tool_calls: Tool calls it made.
+        retries: Retries of its LLM, tool and MCP calls (DEC-225).
         status: ``error`` when the node raised and the guard stopped the run.
         tool_calls_by_name: Tool calls by name; absent when there were none.
         tool_errors: Tool calls that returned an error; absent when none did.
@@ -53,6 +54,7 @@ class NodeLine(_Line):
     duration_ms: float
     token_count: int
     tool_calls: int
+    retries: int = 0
     status: Literal["ok", "error"]
     tool_calls_by_name: dict[str, int] | None = None
     tool_errors: int | None = None

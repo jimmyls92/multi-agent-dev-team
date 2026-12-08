@@ -18,7 +18,7 @@ from orchestration.graph import run
 from orchestration.run_log import NodeLine, RunFinishedLine, TaskClosedLine, parse_line, read_log
 from orchestration.telemetry import RunTelemetry
 from tests.coder_helpers import clean_evaluation, successful_task
-from tests.fakes import ScriptedChatModel
+from tests.fakes import ScriptedChatModel, provider_down
 from tests.test_cost_report import (  # noqa: F401
     _invalid_settings, _out_of_time, _pm_fails, _read, _review_limit, _unarchivable,
 )
@@ -84,7 +84,8 @@ def test_ac_4_1_17_run_log_lines(isolated_run, tmp_path, log_dir):
         assert line.model_dump(exclude_none=True, exclude={"event", "run_id", "status"}) == expected
     raw = [json.loads(text) for text in (log_dir / f"{telemetry.run_id}.jsonl").read_text().splitlines()]
     assert all(set(r) <= {"event", "run_id", "agent_name", "node", "task_id", "review_n", "duration_ms", "token_count",
-                          "tool_calls", "status", "tool_calls_by_name", "tool_errors"} for r in raw if r["event"] == "node")
+                          "tool_calls", "retries", "status", "tool_calls_by_name", "tool_errors"}
+               for r in raw if r["event"] == "node")
 
 
 @pytest.mark.timeout(120)
@@ -93,7 +94,7 @@ def test_ac_4_1_18_failed_node_logged(isolated_run, log_dir):
     tracer = MemoryTracer()
     telemetry.callbacks.append(tracer)
     pm = ScriptedChatModel(_with_usage([_spec_reply(), _tasks_reply([_task_draft(1), _task_draft(2)])]), model_name="model-a")
-    coder = ScriptedChatModel([RuntimeError("API down")], model_name="model-a")
+    coder = ScriptedChatModel(provider_down("API down"), model_name="model-a")
 
     run(REQUIREMENT, pm_model=pm, coder_model=coder, qa_review=FakeQA({}), telemetry=telemetry)
 
@@ -134,7 +135,7 @@ def test_ac_4_1_25_task_closed_by_out_of_time(loop, monkeypatch, log_dir):
 
 def test_ac_4_1_25_task_closed_by_guard(isolated_run, log_dir):
     pm = ScriptedChatModel(_with_usage([_spec_reply(), _tasks_reply([_task_draft(1), _task_draft(2)])]), model_name="model-a")
-    coder = ScriptedChatModel([RuntimeError("API down")], model_name="model-a")
+    coder = ScriptedChatModel(provider_down("API down"), model_name="model-a")
 
     run(REQUIREMENT, pm_model=pm, coder_model=coder, qa_review=FakeQA({}))
 

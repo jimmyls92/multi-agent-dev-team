@@ -6,6 +6,9 @@ times, when its class is ``transient`` or ``unknown``, with exponential
 backoff, jitter and a cap (DEC-221). A ``Retry-After`` header replaces the
 computed wait (DEC-234), and no wait or attempt passes the run's deadline.
 When the call fails for good it raises ``StructuredError``.
+``acall_resilient`` does the same for an async call (the MCP read), and
+``resilient_model_call`` is the ``create_agent`` middleware that puts every
+model call through it (DEC-233).
 
 Each key (a model id, ``mcp``) has a ``CircuitBreaker`` (C4.3, DEC-222): it
 opens after ``FAILURE_THRESHOLD`` consecutive calls that failed after their
@@ -23,21 +26,24 @@ Typical usage example:
         reply = call_resilient("openai/gpt-4.1-mini", lambda: model.invoke(messages))
 """
 
+import asyncio
 import logging
 import os
 import random
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Literal, TypeVar
 
 import openai
+from langchain.agents.middleware import ModelRequest, wrap_model_call
 from mcp.shared.exceptions import McpError
 
 from llm_client import MissingApiKeyError
 from orchestration.settings import RunSettings, load_run_settings
+from orchestration.usage import count_retry
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +60,12 @@ ErrorClass = Literal[
 
 RETRYABLE: frozenset[str] = frozenset({"transient", "unknown"})
 """Classes retried by ``call_resilient`` (DEC-220, DEC-227)."""
+
+default_sleep: Callable[[float], None] = time.sleep
+"""The wait of a new ``RunResilience``; tests replace it so they never wait."""
+
+default_async_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+"""The async wait of a new ``RunResilience``; tests replace it too."""
 
 _REASON_LIMIT = 300
 """Most characters of an error message kept in a ``StructuredError``."""
@@ -270,13 +282,17 @@ class RunResilience:
         sleep: Waits a number of seconds.
         random: Returns a float in ``[0, 1]``, the jitter source.
         breakers: The run's breakers by key (DEC-235).
+        async_sleep: Waits a number of seconds without blocking the event
+            loop, for ``acall_resilient``.
     """
     settings: RunSettings
     deadline: float | None = None
     clock: Callable[[], float] = time.monotonic
-    sleep: Callable[[float], None] = time.sleep
+    # Read when the context is built, so tests can swap the module's defaults.
+    sleep: Callable[[float], None] = field(default_factory=lambda: default_sleep)
     random: Callable[[], float] = field(default=random.random)
     breakers: dict[str, CircuitBreaker] = field(default_factory=dict)
+    async_sleep: Callable[[float], Awaitable[None]] = field(default_factory=lambda: default_async_sleep)
 
     def breaker(self, key: str) -> CircuitBreaker:
         """Returns the breaker of a key, created closed on first use (DEC-222).
@@ -356,11 +372,104 @@ def reset_default_resilience() -> None:
     _default = None
 
 
-def call_resilient(key: str, call: Callable[[], T]) -> T:
+class _Attempts:
+    """The attempts of one call: what ``call_resilient`` and ``acall_resilient`` share.
+
+    Only the way of waiting differs between the two; the breaker, the
+    deadline, the classification, the backoff and the log live here.
+
+    Attributes:
+        key: What is called.
+        context: The run's resilience context.
+        breaker: The key's breaker; None when the call has none.
+        retryable: Classes retried.
+        retry_max: Retries allowed: 0 for a half-open probe (DEC-226).
+        retries: Retries made so far.
+        last: The last error, for the ``deadline`` message.
+    """
+
+    def __init__(self, key: str, retryable: frozenset[str], breaker: bool) -> None:
+        """Asks the key's breaker for permission and sets the retries allowed.
+
+        Args:
+            key: What is called.
+            retryable: Classes retried.
+            breaker: Whether the key has a breaker.
+
+        Raises:
+            StructuredError: With class ``circuit_open`` while the breaker
+                is open.
+        """
+        self.key = key
+        self.context = current_resilience()
+        self.breaker = self.context.breaker(key) if breaker else None
+        probe = self.breaker.before_call() if self.breaker else False
+        self.retryable = retryable
+        self.retry_max = 0 if probe else self.context.settings.retry_max
+        self.retries = 0
+        self.last = "the run was already out of time"
+
+    def check_time(self) -> None:
+        """Raises when no attempt may start because the run is out of time.
+
+        Raises:
+            StructuredError: With class ``deadline``.
+        """
+        if self.context.out_of_time():
+            raise StructuredError("deadline", self.key, f"out of time; last error {self.last}", self.retries)
+
+    def failed(self, error: Exception) -> float:
+        """Returns the wait before the next attempt, or raises when there is none.
+
+        Call it inside the ``except`` block, so the error is chained.
+
+        Args:
+            error: What the attempt raised.
+
+        Returns:
+            Seconds to wait: the ``Retry-After`` hint capped by
+            ``RETRY_MAX_DELAY`` (DEC-234) or the computed backoff (DEC-221).
+
+        Raises:
+            StructuredError: When the class is not retried or the retries
+                are spent (the breaker learns of it), or with class
+                ``deadline`` when the wait does not fit before the deadline.
+        """
+        error_class, self.last = classify_error(error), _describe(error)
+        if error_class not in self.retryable or self.retries == self.retry_max:
+            if self.breaker is not None:
+                self.breaker.record_failure(error_class, self.last)
+            raise StructuredError(error_class, self.key, self.last, self.retries) from error
+        self.retries += 1
+        hinted = _retry_after(error)
+        settings = self.context.settings
+        wait = min(hinted, settings.retry_max_delay) if hinted is not None else self.context.backoff(self.retries)
+        if self.context.out_of_time(after=wait):
+            raise StructuredError(
+                "deadline", self.key, f"no time to retry; last error {self.last}", self.retries - 1
+            ) from error
+        logger.warning(
+            "%s: retry %d of %d (attempt %d of %d) after %s %s; waiting %.2f s",
+            self.key, self.retries, self.retry_max, self.retries + 1, self.retry_max + 1,
+            error_class, self.last, wait,
+        )
+        count_retry()  # DEC-225
+        return wait
+
+    def succeeded(self) -> None:
+        """Tells the breaker the call answered."""
+        if self.breaker is not None:
+            self.breaker.record_success()
+
+
+def call_resilient(
+    key: str, call: Callable[[], T], retryable: frozenset[str] = RETRYABLE, breaker: bool = True
+) -> T:
     """Returns the result of one call, retried when its failure may pass (C4.2).
 
-    ``transient`` and ``unknown`` failures are retried up to ``RETRY_MAX``
-    times; each retry logs one WARNING. Any other class fails at once.
+    Failures whose class is in ``retryable`` are retried up to
+    ``RETRY_MAX`` times; each retry logs one WARNING and is counted in the
+    running node's ``retries`` (DEC-225). Any other class fails at once.
     The key's breaker is asked first: while it is open nothing is called;
     when it is half-open the call is a single attempt without retries
     (DEC-226). The breaker then learns how the call ended.
@@ -369,6 +478,9 @@ def call_resilient(key: str, call: Callable[[], T]) -> T:
         key: What is called: a model id, ``mcp`` or a tool name; it names
             the call in the log.
         call: The call itself, without arguments.
+        retryable: Classes retried; tools pass only ``transient`` (DEC-220).
+        breaker: Whether the key has a breaker; local tools have none
+            (DEC-243).
 
     Returns:
         What ``call`` returns.
@@ -379,34 +491,82 @@ def call_resilient(key: str, call: Callable[[], T]) -> T:
             when the next attempt or wait would pass the run's deadline, or
             with class ``circuit_open`` while the key's breaker is open.
     """
-    context = current_resilience()
-    breaker = context.breaker(key)
-    retry_max = 0 if breaker.before_call() else context.settings.retry_max
-    retries = 0
-    last = "the run was already out of time"
+    attempts = _Attempts(key, retryable, breaker)
     while True:
-        if context.out_of_time():
-            raise StructuredError("deadline", key, f"out of time; last error {last}", retries)
+        attempts.check_time()
         try:
             result = call()
         except Exception as error:
-            error_class, last = classify_error(error), _describe(error)
-            if error_class not in RETRYABLE or retries == retry_max:
-                breaker.record_failure(error_class, last)
-                raise StructuredError(error_class, key, last, retries) from error
-            retries += 1
-            hinted = _retry_after(error)
-            wait = (
-                min(hinted, context.settings.retry_max_delay) if hinted is not None
-                else context.backoff(retries)
-            )
-            if context.out_of_time(after=wait):
-                raise StructuredError("deadline", key, f"no time to retry; last error {last}", retries - 1) from error
-            logger.warning(
-                "%s: retry %d of %d (attempt %d of %d) after %s %s; waiting %.2f s",
-                key, retries, retry_max, retries + 1, retry_max + 1, error_class, last, wait,
-            )
-            context.sleep(wait)
+            attempts.context.sleep(attempts.failed(error))
         else:
-            breaker.record_success()
+            attempts.succeeded()
             return result
+
+
+async def acall_resilient(
+    key: str, call: Callable[[], Awaitable[T]], retryable: frozenset[str] = RETRYABLE, breaker: bool = True
+) -> T:
+    """Returns the result of one async call, retried like ``call_resilient`` (DEC-244).
+
+    The waits use the context's ``async_sleep``, so the event loop is not
+    blocked.
+
+    Args:
+        key: What is called, e.g. ``mcp``.
+        call: Makes a new awaitable for each attempt.
+        retryable: Classes retried.
+        breaker: Whether the key has a breaker.
+
+    Returns:
+        What the awaited call returns.
+
+    Raises:
+        StructuredError: As ``call_resilient``.
+    """
+    attempts = _Attempts(key, retryable, breaker)
+    while True:
+        attempts.check_time()
+        try:
+            result = await call()
+        except Exception as error:
+            await attempts.context.async_sleep(attempts.failed(error))
+        else:
+            attempts.succeeded()
+            return result
+
+
+def model_key(model: object) -> str:
+    """Returns the breaker key of a chat model: its model id (DEC-245).
+
+    Args:
+        model: The chat model of a request.
+
+    Returns:
+        ``model_name`` (or ``model``) when the model has one; its class name
+        otherwise, as for test fakes without an id.
+    """
+    for name in ("model_name", "model"):
+        value = getattr(model, name, None)
+        if isinstance(value, str) and value:
+            return value
+    return type(model).__name__
+
+
+@wrap_model_call
+def resilient_model_call(request: ModelRequest, handler: Callable[[ModelRequest], T]) -> T:
+    """Runs one model call of a ``create_agent`` through ``call_resilient`` (DEC-233).
+
+    Only the model call is repeated, never the agent loop, and the call
+    limit counts answered calls only (AC-4.2-17).
+
+    Args:
+        request: The model request.
+        handler: Runs the request against the model.
+
+    Returns:
+        The model's response.
+
+    Raises:
+        StructuredError: When the call fails for good.
+    """
+    return call_resilient(model_key(request.model), lambda: handler(request))

@@ -18,7 +18,7 @@ from orchestration.usage import UsageRecord
 from orchestration.graph import run
 from orchestration.telemetry import RunTelemetry
 from tests.coder_helpers import clean_evaluation, successful_task
-from tests.fakes import ScriptedChatModel
+from tests.fakes import ScriptedChatModel, provider_down
 from tests.test_integration_loop import FakeQA, _pm, _task_draft, approved, failing, loop  # noqa: F401
 from tests.test_pm_agent import REQUIREMENT, _spec_reply, _tasks_reply
 from tests.test_usage import RATES, _looping_run, _two_task_run, _with_usage
@@ -157,7 +157,7 @@ def _out_of_time(loop, monkeypatch):
 
 def _pm_fails(loop, monkeypatch):
     """Runs a PM whose model raises."""
-    pm = ScriptedChatModel([RuntimeError("PM down")])
+    pm = ScriptedChatModel(provider_down("PM down"))
     return run(REQUIREMENT, pm_model=pm, coder_model=ScriptedChatModel([]), qa_review=FakeQA({})), pm
 
 

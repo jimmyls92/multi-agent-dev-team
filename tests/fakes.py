@@ -6,6 +6,8 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
+from orchestration.settings import MAX_RETRIES
+
 
 def tool_call_reply(name: str, args: dict, call_id: str = "call_1") -> AIMessage:
     """Returns an AI message that calls one tool.
@@ -19,6 +21,21 @@ def tool_call_reply(name: str, args: dict, call_id: str = "call_1") -> AIMessage
         An ``AIMessage`` with empty content and one tool call.
     """
     return AIMessage("", tool_calls=[{"name": name, "args": args, "id": call_id}])
+
+
+def provider_down(message: str) -> list[Exception]:
+    """Returns the script of a provider that fails every attempt of one call.
+
+    The error is retried by ``call_resilient`` (DEC-233), so the fake has to
+    fail the first attempt and every retry.
+
+    Args:
+        message: The error's message.
+
+    Returns:
+        ``MAX_RETRIES + 1`` errors.
+    """
+    return [RuntimeError(message)] * (MAX_RETRIES + 1)
 
 
 class ScriptedChatModel(GenericFakeChatModel):

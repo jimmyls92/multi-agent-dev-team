@@ -11,10 +11,11 @@ from langchain_core.messages import SystemMessage
 
 from agents.coder_agent import CoderRunContext
 from orchestration.graph import CODER_NODE, build_coder_graph
+from orchestration.settings import MAX_RETRIES
 from orchestration.state import ProjectState
 from tests.api_fixture import check_in_process, check_real_server, find_api
 from tests.coder_helpers import successful_task, two_task_state, unsuccessful_task
-from tests.fakes import ScriptedChatModel
+from tests.fakes import ScriptedChatModel, provider_down
 
 
 def _non_system(call) -> list:
@@ -86,7 +87,7 @@ def test_ac_2_2_13_failed_task_then_next(isolated_run):
 
 
 def test_ac_2_2_14_fatal_error_ends_loop(isolated_run):
-    model = ScriptedChatModel([RuntimeError("API down")])
+    model = ScriptedChatModel(provider_down("API down"))
 
     final = ProjectState.model_validate(
         build_coder_graph(model).invoke(two_task_state(), context=CoderRunContext())
@@ -94,7 +95,7 @@ def test_ac_2_2_14_fatal_error_ends_loop(isolated_run):
 
     assert "API down" in final.error
     assert [t.status for t in final.tasks] == ["failed", "pending"]
-    assert len(model.calls) == 1
+    assert len(model.calls) == MAX_RETRIES + 1  # one call and its retries (DEC-233); task 2 never starts
 
 
 def _demo_state() -> ProjectState:

@@ -8,7 +8,7 @@ from langchain_core.messages import AIMessage
 import agents.pm_agent as pm_agent
 from agents.pm_agent import consolidate_tasks, make_pm_node
 from orchestration.state import ProjectState, TaskSpec
-from tests.fakes import ScriptedChatModel, tool_call_reply
+from tests.fakes import ScriptedChatModel, provider_down, tool_call_reply
 
 REQUIREMENT = "Build a REST API with GET /health and POST /echo. Validate the input."
 
@@ -280,7 +280,7 @@ def test_ac_2_1_13_progress_notes():
 
 
 def test_ac_2_1_14_failure_in_state(caplog):
-    model = ScriptedChatModel([RuntimeError("API down")])
+    model = ScriptedChatModel(provider_down("API down"))
 
     with caplog.at_level(logging.ERROR):
         state = _run(model)

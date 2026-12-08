@@ -1,7 +1,8 @@
 """Helpers for calling the LLM, shared by the agents (DEC-094).
 
 ``structured_call`` asks the model for one output with a Pydantic schema
-and gives it one chance to fix an invalid output (DEC-088, DEC-091).
+and gives it one chance to fix an invalid output (DEC-088, DEC-091); each
+model call is retried on its own when it fails (DEC-233).
 ``PYTHON_ENVIRONMENT`` tells every agent which packages the generated code
 may use (DEC-121).
 
@@ -23,7 +24,9 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, ToolMessage
 from pydantic import BaseModel
 
-T = TypeVar("T", bound=BaseModel)
+from orchestration.error_handling import resilient_model_call
+
+T =TypeVar("T", bound=BaseModel)
 
 # DEC-121: generated code runs with this project's interpreter; only Flask is
 # installed for it (DEC-108), so naming it keeps agents off FastAPI and others.
@@ -86,8 +89,8 @@ def structured_call(
         ValueError: If ``max_attempts`` is lower than 1.
         StructuredOutputError: If no output is valid within ``max_attempts``
             calls; the message holds the last validation error.
-        Exception: Errors of the model call itself (API, network) propagate
-            unchanged.
+        StructuredError: When a model call fails for good after its
+            retries (DEC-233).
     """
     if max_attempts < 1:
         raise ValueError(f"max_attempts must be at least 1, got {max_attempts}")
@@ -96,7 +99,10 @@ def structured_call(
         tools=[],
         system_prompt=system_prompt,
         response_format=ToolStrategy(schema),
-        middleware=[ModelCallLimitMiddleware(run_limit=max_attempts, exit_behavior="end")],
+        middleware=[
+            resilient_model_call,  # DEC-233: retries each model call, not the agent
+            ModelCallLimitMiddleware(run_limit=max_attempts, exit_behavior="end"),
+        ],
     )
     state = agent.invoke({"messages": [("user", user_message)]})
     response = state.get("structured_response")
