@@ -35,6 +35,7 @@ import agents.pm_agent
 import agents.qa_agent
 import memory
 import tools.handlers
+from orchestration.error_handling import reset_default_resilience
 from tools.mcp_server import server
 
 
@@ -188,6 +189,21 @@ def _fresh_coder_agent():
     agents.coder_agent._default_agent.cache_clear()
     yield
     agents.coder_agent._default_agent.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_resilience():
+    """Drops the default resilience context before and after every test (DEC-240).
+
+    Outside a run, breakers live in one process-wide context; clearing it
+    keeps a breaker opened by one test from failing the next.
+
+    Yields:
+        Control to the test.
+    """
+    reset_default_resilience()
+    yield
+    reset_default_resilience()
 
 
 @pytest.fixture(autouse=True)

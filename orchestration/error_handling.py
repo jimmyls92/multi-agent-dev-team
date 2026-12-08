@@ -7,6 +7,12 @@ backoff, jitter and a cap (DEC-221). A ``Retry-After`` header replaces the
 computed wait (DEC-234), and no wait or attempt passes the run's deadline.
 When the call fails for good it raises ``StructuredError``.
 
+Each key (a model id, ``mcp``) has a ``CircuitBreaker`` (C4.3, DEC-222): it
+opens after ``FAILURE_THRESHOLD`` consecutive calls that failed after their
+retries, fails every call at once while open, half-opens after
+``BREAKER_COOLDOWN`` and lets one probe attempt decide. Every change of
+state is logged at WARNING.
+
 The run's settings, deadline, clock, sleep and random source live in a
 ``RunResilience`` held in a context variable (DEC-237), so callers do not
 pass them and tests replace the clock without waiting.
@@ -36,6 +42,11 @@ from orchestration.settings import RunSettings, load_run_settings
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+BreakerState = Literal["closed", "open", "half_open"]
+
+FAILURE_THRESHOLD = 3
+"""Consecutive failed calls that open a breaker; fixed by C4.3 (DEC-226)."""
 
 ErrorClass = Literal[
     "transient", "unknown", "permanent_request", "permanent_config", "deadline", "circuit_open"
@@ -73,9 +84,13 @@ class StructuredError(Exception):
         key: What was called: a model id, ``mcp`` or a tool name.
         reason: The last error's type and message, cut to a safe length.
         retries: Retries made before giving up.
+        retry_at: For ``circuit_open``, the clock value from which the next
+            probe is allowed; None otherwise.
     """
 
-    def __init__(self, error_class: ErrorClass, key: str, reason: str, retries: int) -> None:
+    def __init__(
+        self, error_class: ErrorClass, key: str, reason: str, retries: int, retry_at: float | None = None
+    ) -> None:
         """Stores the failure's details.
 
         Args:
@@ -83,11 +98,13 @@ class StructuredError(Exception):
             key: What was called.
             reason: The last error's type and message.
             retries: Retries made before giving up.
+            retry_at: When the next probe is allowed, for ``circuit_open``.
         """
         self.error_class = error_class
         self.key = key
         self.reason = reason[:_REASON_LIMIT]
         self.retries = retries
+        self.retry_at = retry_at
         super().__init__(f"{error_class} on {key} after {retries} retries: {self.reason}")
 
 
@@ -147,6 +164,101 @@ def _retry_after(error: BaseException) -> float | None:
 
 
 @dataclass
+class CircuitBreaker:
+    """The circuit breaker of one key: closed, open or half-open (C4.3, DEC-222).
+
+    Attributes:
+        key: The model id or ``mcp`` it protects.
+        cooldown: Seconds it stays open before it half-opens.
+        clock: Monotonic clock in seconds.
+        state: ``closed`` (calls run), ``open`` (calls fail at once) or
+            ``half_open`` (the next call is a single-attempt probe).
+        failures: Consecutive failed calls while closed.
+        opened_at: Clock value when it last opened.
+        last_reason: The error of the last failed call.
+    """
+    key: str
+    cooldown: float
+    clock: Callable[[], float]
+    state: BreakerState = "closed"
+    failures: int = 0
+    opened_at: float = 0.0
+    last_reason: str = ""
+
+    def _move(self, state: BreakerState, why: str) -> None:
+        """Changes the state and logs the transition at WARNING (C4.3).
+
+        Args:
+            state: The new state.
+            why: The cause, for the log.
+        """
+        logger.warning("breaker %s: %s -> %s (%s)", self.key, self.state, state, why)
+        self.state = state
+
+    def _open(self, why: str) -> None:
+        """Opens the circuit and starts its cool-down.
+
+        Args:
+            why: The cause, for the log.
+        """
+        self._move("open", f"{why}; cool-down {self.cooldown:g} s")
+        self.opened_at = self.clock()
+        self.failures = 0
+
+    def before_call(self) -> bool:
+        """Returns whether the coming call is the half-open probe, or raises while open (DEC-223).
+
+        Returns:
+            True when the cool-down is over and this call is the probe;
+            False when the circuit is closed.
+
+        Raises:
+            StructuredError: With class ``circuit_open`` while the circuit
+                is open and its cool-down is not over; nothing is called.
+        """
+        if self.state == "open":
+            retry_at = self.opened_at + self.cooldown
+            if self.clock() < retry_at:
+                raise StructuredError(
+                    "circuit_open", self.key, f"circuit open; last error {self.last_reason}", 0, retry_at=retry_at
+                )
+            self._move("half_open", "cool-down over; the next call is a probe")
+        return self.state == "half_open"
+
+    def record_success(self) -> None:
+        """Counts a call that answered: the count goes to 0 and the circuit closes."""
+        self.failures = 0
+        if self.state != "closed":
+            self._move("closed", "the probe succeeded")
+
+    def record_failure(self, error_class: ErrorClass, reason: str) -> None:
+        """Counts a call that failed for good, by its class (DEC-226, DEC-229).
+
+        Only ``transient`` and ``unknown`` count. A ``deadline`` or a
+        ``circuit_open`` says nothing about the provider and changes nothing
+        (DEC-242); a permanent error during the probe shows the provider
+        answers, so it closes the circuit (DEC-241).
+
+        Args:
+            error_class: The class of the call's failure.
+            reason: The failure, kept for the ``circuit_open`` errors.
+        """
+        if error_class in ("deadline", "circuit_open"):
+            return
+        if error_class not in RETRYABLE:
+            if self.state == "half_open":
+                self._move("closed", f"the probe reached the provider ({error_class})")
+            return
+        self.last_reason = reason
+        if self.state == "half_open":
+            self._open("the probe failed")
+            return
+        self.failures += 1
+        if self.failures >= FAILURE_THRESHOLD:
+            self._open(f"{self.failures} consecutive failed calls")
+
+
+@dataclass
 class RunResilience:
     """What ``call_resilient`` needs from the run, in a context variable (DEC-237).
 
@@ -157,12 +269,27 @@ class RunResilience:
         clock: Monotonic clock in seconds.
         sleep: Waits a number of seconds.
         random: Returns a float in ``[0, 1]``, the jitter source.
+        breakers: The run's breakers by key (DEC-235).
     """
     settings: RunSettings
     deadline: float | None = None
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
     random: Callable[[], float] = field(default=random.random)
+    breakers: dict[str, CircuitBreaker] = field(default_factory=dict)
+
+    def breaker(self, key: str) -> CircuitBreaker:
+        """Returns the breaker of a key, created closed on first use (DEC-222).
+
+        Args:
+            key: A model id or ``mcp``.
+
+        Returns:
+            The key's breaker in this run.
+        """
+        if key not in self.breakers:
+            self.breakers[key] = CircuitBreaker(key, self.settings.breaker_cooldown, self.clock)
+        return self.breakers[key]
 
     @contextmanager
     def activate(self) -> Iterator["RunResilience"]:
@@ -203,16 +330,30 @@ class RunResilience:
 
 
 _current: ContextVar[RunResilience | None] = ContextVar("run_resilience", default=None)
+_default: RunResilience | None = None
 
 
 def current_resilience() -> RunResilience:
-    """Returns the active run's context, or one built from the environment.
+    """Returns the active run's context, or the process's default one (DEC-240).
 
     Returns:
-        The context set by ``RunResilience.activate``; outside a run, a new
-        one with the settings of ``os.environ`` and no deadline.
+        The context set by ``RunResilience.activate``; outside a run, one
+        shared context with the settings of ``os.environ`` and no deadline,
+        built on first use, so its breakers keep their counts.
     """
-    return _current.get() or RunResilience(settings=load_run_settings(os.environ))
+    global _default
+    active = _current.get()
+    if active is not None:
+        return active
+    if _default is None:
+        _default = RunResilience(settings=load_run_settings(os.environ))
+    return _default
+
+
+def reset_default_resilience() -> None:
+    """Drops the default context; the next call outside a run builds a new one (DEC-240)."""
+    global _default
+    _default = None
 
 
 def call_resilient(key: str, call: Callable[[], T]) -> T:
@@ -220,6 +361,9 @@ def call_resilient(key: str, call: Callable[[], T]) -> T:
 
     ``transient`` and ``unknown`` failures are retried up to ``RETRY_MAX``
     times; each retry logs one WARNING. Any other class fails at once.
+    The key's breaker is asked first: while it is open nothing is called;
+    when it is half-open the call is a single attempt without retries
+    (DEC-226). The breaker then learns how the call ended.
 
     Args:
         key: What is called: a model id, ``mcp`` or a tool name; it names
@@ -231,21 +375,24 @@ def call_resilient(key: str, call: Callable[[], T]) -> T:
 
     Raises:
         StructuredError: When the call fails with a class that is not
-            retried, when its retries are spent, or with class ``deadline``
-            when the next attempt or wait would pass the run's deadline.
+            retried, when its retries are spent, with class ``deadline``
+            when the next attempt or wait would pass the run's deadline, or
+            with class ``circuit_open`` while the key's breaker is open.
     """
     context = current_resilience()
-    retry_max = context.settings.retry_max
+    breaker = context.breaker(key)
+    retry_max = 0 if breaker.before_call() else context.settings.retry_max
     retries = 0
     last = "the run was already out of time"
     while True:
         if context.out_of_time():
             raise StructuredError("deadline", key, f"out of time; last error {last}", retries)
         try:
-            return call()
+            result = call()
         except Exception as error:
             error_class, last = classify_error(error), _describe(error)
             if error_class not in RETRYABLE or retries == retry_max:
+                breaker.record_failure(error_class, last)
                 raise StructuredError(error_class, key, last, retries) from error
             retries += 1
             hinted = _retry_after(error)
@@ -260,3 +407,6 @@ def call_resilient(key: str, call: Callable[[], T]) -> T:
                 key, retries, retry_max, retries + 1, retry_max + 1, error_class, last, wait,
             )
             context.sleep(wait)
+        else:
+            breaker.record_success()
+            return result

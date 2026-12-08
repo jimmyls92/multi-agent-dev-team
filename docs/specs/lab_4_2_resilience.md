@@ -507,7 +507,7 @@ Tests in `tests/test_circuit_breaker.py`.
 Each task covers at least one AC, is reviewable in ~15 minutes and ends in one commit.
 Task status: todo | map | in progress | review | done
 
-### T1 — Classification, retries and backoff · review
+### T1 — Classification, retries and backoff · done
 
 - **Covers:** AC-4.2-1 to AC-4.2-9
 - **Map** (approved 2026-12-08):
@@ -528,11 +528,24 @@ Task status: todo | map | in progress | review | done
   fit before the deadline is not shortened; the call ends with `deadline`.
   A status error not in the table (e.g. 409) is `unknown`.
 
-### T2 — Circuit breaker and per-run registry · todo
+### T2 — Circuit breaker and per-run registry · review
 
 - **Covers:** AC-4.2-10 to AC-4.2-15
-- **Map:** `CircuitBreaker` and the registry in `error_handling.py`; `run()`
-  creates the registry and the deadline context
+- **Map** (approved 2026-12-08):
+  - `orchestration/error_handling.py` (modified): `CircuitBreaker`
+    (`before_call`, `record_success`, `record_failure`),
+    `FAILURE_THRESHOLD`, `RunResilience.breaker`, `StructuredError.retry_at`,
+    `reset_default_resilience`; `call_resilient` asks the breaker first
+  - `orchestration/graph.py` (modified): `_run` activates a
+    `RunResilience` with the settings and the run's deadline
+  - `tests/conftest.py` (modified): `_fresh_resilience`;
+    `tests/resilience_helpers.py` (new): the fakes shared with T1
+- **Run it yourself:** `pytest tests/test_circuit_breaker.py -o log_cli=true
+  --log-cli-level=WARNING -k probe` shows the transitions
+- **Review notes:** a permanent error during the probe closes the circuit
+  (DEC-241); `deadline` and `circuit_open` leave it unchanged (DEC-242);
+  outside a run one default context keeps the breakers (DEC-240). Extra
+  tests beyond the AC cover these three.
 
 ### T3 — Wire every LLM, tool and MCP call · todo
 

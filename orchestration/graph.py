@@ -50,6 +50,7 @@ from agents.coder_agent import CoderRunContext, make_coder_node
 from agents.coder_reflection import make_reflect_node
 from agents.pm_agent import MAX_TASKS, make_pm_node
 from agents.qa_agent import Review, make_qa_node
+from orchestration.error_handling import RunResilience
 from orchestration.settings import RunSettings, load_run_settings, timeout_warning
 from orchestration.state import ProjectState
 from orchestration.telemetry import RunTelemetry, current_telemetry
@@ -374,18 +375,21 @@ def _run(
     logged = len(state.progress)
     last = state.model_dump()
     limit = step_limit(settings)
+    # DEC-235, DEC-237: one registry of breakers per run; retries see the run's deadline.
+    resilience = RunResilience(settings=settings, deadline=state.deadline)
     try:
-        # DEC-115: stream keeps the last state, which invoke would lose on the limit.
-        for last in build_graph(pm_model, coder_model, qa_review).stream(
-            state,
-            context=CoderRunContext(settings=settings),
-            config=telemetry.graph_config(limit),
-            stream_mode="values",
-        ):
-            # DEC-120: each step's notes are logged as soon as the step ends.
-            for note in last["progress"][logged:]:
-                logger.info(note)
-            logged = len(last["progress"])
+        with resilience.activate():
+            # DEC-115: stream keeps the last state, which invoke would lose on the limit.
+            for last in build_graph(pm_model, coder_model, qa_review).stream(
+                state,
+                context=CoderRunContext(settings=settings),
+                config=telemetry.graph_config(limit),
+                stream_mode="values",
+            ):
+                # DEC-120: each step's notes are logged as soon as the step ends.
+                for note in last["progress"][logged:]:
+                    logger.info(note)
+                logged = len(last["progress"])
     except GraphRecursionError:
         return _failed(ProjectState.model_validate(last), f"Run stopped: step limit of {limit} reached.")
     return ProjectState.model_validate(last)

@@ -4747,7 +4747,8 @@ A decision can mix bases; then each part states its own.
   error handling.
 - Alternatives: one breaker per provider (a broken model would block the
   working ones); a separate module for the breaker.
-- Code: pending (Lab 4.2)
+- Code: `orchestration/error_handling.py::CircuitBreaker`, `RunResilience.breaker`
+  (registry per run, DEC-235, DEC-240); MCP key wired in T3
 
 ### DEC-223 An open circuit fails fast with the cache or a structured error
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -4763,7 +4764,8 @@ A decision can mix bases; then each part states its own.
   Waiting for the cool-down inside the call is IMP-031.
 - Why: the run ends quickly and with a clear report.
 - Alternatives: wait for the half-open probe (IMP-031).
-- Code: pending (Lab 4.2)
+- Code: `orchestration/error_handling.py::CircuitBreaker.before_call`
+  (`StructuredError` with `retry_at`); closing the task is T4
 
 ### DEC-224 Response cache on disk with a configurable TTL
 - Date: 2026-12-08 · Area: Cost (Lab 4.3) · Status: accepted
@@ -4806,7 +4808,8 @@ A decision can mix bases; then each part states its own.
 - Why: two clear, independent tests, one per criterion.
 - Alternatives: count attempts (breaks C4.2). Cost: up to 12 real attempts and
   their waits before the first cut.
-- Code: pending (Lab 4.2)
+- Code: `orchestration/error_handling.py::CircuitBreaker`, `call_resilient`
+  (`FAILURE_THRESHOLD`; the probe gets `retry_max = 0`)
 
 ### DEC-227 An unknown error is treated as transient
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -4860,7 +4863,7 @@ A decision can mix bases; then each part states its own.
 - Why: the breaker measures the health of the provider.
 - Alternatives: count every failure. Cost: a transient wrongly classified as
   permanent never opens the breaker.
-- Code: pending (Lab 4.2)
+- Code: `orchestration/error_handling.py::CircuitBreaker.record_failure`
 
 ### DEC-230 Spend per agent and per step in the root trace and in Monitoring
 - Date: 2026-12-08 · Area: Observability (Lab 4.3) · Status: accepted
@@ -4992,7 +4995,8 @@ A decision can mix bases; then each part states its own.
 - Alternatives: registry per process (state leaks across tests); start the
   next run half-open (risks C4.2); no memory across runs (simpler, slower to
   detect a provider that is still down).
-- Code: pending (Lab 4.2)
+- Code: registry per run in `orchestration/graph.py::_run`; the `suspect`
+  start is pending (T7)
 
 ### DEC-236 Timeouts: only the backoff respects the run's deadline, plus a start-up warning
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -5062,3 +5066,44 @@ A decision can mix bases; then each part states its own.
 - Alternatives: classify by the message text (fragile).
 - Code: `llm_client.py::MissingApiKeyError`,
   `orchestration/error_handling.py::_POLICY`
+
+### DEC-240 Outside a run, one default context keeps the breakers
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T2) · Status: accepted
+- Basis: Preferred; refines DEC-235
+- Context: a context built anew on every call outside `run()` (a script, a
+  test that calls an agent directly) would give each call fresh breakers, so
+  they could never open there.
+- Decision: `current_resilience()` builds one default context on first use
+  and keeps it; `reset_default_resilience()` drops it, and an autouse fixture
+  calls it around every test.
+- Why: breakers behave the same inside and outside a run; tests stay
+  isolated.
+- Alternatives: a new context on every call (breakers never open outside a
+  run).
+- Code: `orchestration/error_handling.py::current_resilience`,
+  `reset_default_resilience`; `tests/conftest.py::_fresh_resilience`
+
+### DEC-241 A permanent error during the half-open probe closes the circuit
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T2) · Status: accepted
+- Basis: Preferred; refines DEC-229
+- Context: permanent errors do not count (DEC-229), but a probe that gets one
+  must still leave `half_open`.
+- Decision: the circuit closes: a 400 or a 401 shows the provider answers.
+  Only a `transient` or `unknown` probe failure reopens it. The error itself
+  is handled by the degradation (T4).
+- Why: the breaker measures the provider's health, not the request's.
+- Alternatives: stay `half_open` so the next call probes again (an
+  unresolved state).
+- Code: `orchestration/error_handling.py::CircuitBreaker.record_failure`
+
+### DEC-242 A call cut by the deadline does not count for the breaker
+- Date: 2026-12-08 · Area: Resilience (Lab 4.2, T2) · Status: accepted
+- Basis: Preferred; refines DEC-226
+- Context: a call that started with a transient failure can end with class
+  `deadline` because no time was left to retry, not because its retries ran
+  out.
+- Decision: `deadline` (and `circuit_open`) leave the breaker unchanged.
+- Why: the breaker measures the provider; after a `deadline` the run is
+  ending anyway.
+- Alternatives: count it as a failed call.
+- Code: `orchestration/error_handling.py::CircuitBreaker.record_failure`

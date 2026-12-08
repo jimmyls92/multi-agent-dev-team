@@ -7,7 +7,6 @@ sleep and random source are replaced by ``FakeTime``.
 
 import logging
 
-import httpx
 import openai
 import pytest
 from mcp.shared.exceptions import McpError
@@ -15,121 +14,12 @@ from mcp.types import ErrorData
 
 from llm_client import MissingApiKeyError
 from orchestration import graph
-from orchestration.error_handling import RunResilience, StructuredError, call_resilient, classify_error
+from orchestration.error_handling import StructuredError, call_resilient, classify_error
 from orchestration.settings import RunSettings, load_run_settings, timeout_warning
-
-_REQUEST = httpx.Request("POST", "https://openrouter.test/api/v1/chat/completions")
-
-
-def _status_error(cls: type[openai.APIStatusError], status: int, headers: dict | None = None):
-    """Returns an OpenAI SDK status error with a real HTTP response.
-
-    Args:
-        cls: The SDK exception class.
-        status: HTTP status code of the response.
-        headers: Response headers, e.g. ``Retry-After``.
-
-    Returns:
-        The exception instance.
-    """
-    response = httpx.Response(status, request=_REQUEST, headers=headers or {})
-    return cls(f"HTTP {status}", response=response, body=None)
-
-
-def _transient() -> Exception:
-    """Returns a transient error (a lost connection)."""
-    return openai.APIConnectionError(request=_REQUEST)
-
-
-class FakeTime:
-    """A clock, a sleep and a random source that never wait.
-
-    Attributes:
-        now: Current time in seconds.
-        sleeps: Every wait requested, in order.
-        value: What the random source returns, in ``[0, 1]``.
-    """
-
-    def __init__(self, value: float = 1.0) -> None:
-        """Starts at time 0.
-
-        Args:
-            value: Fixed output of the random source.
-        """
-        self.now = 0.0
-        self.sleeps: list[float] = []
-        self.value = value
-
-    def clock(self) -> float:
-        """Returns the current fake time."""
-        return self.now
-
-    def sleep(self, seconds: float) -> None:
-        """Records a wait and moves the clock forward by it.
-
-        Args:
-            seconds: Seconds to wait.
-        """
-        self.sleeps.append(seconds)
-        self.now += seconds
-
-    def random(self) -> float:
-        """Returns the fixed random value."""
-        return self.value
-
-
-class FlakyCall:
-    """A call that raises the given errors in order, then returns ``"ok"``.
-
-    Attributes:
-        errors: Errors still to raise; ``None`` means "return".
-        calls: How many times it ran.
-        always: An error raised on every call once ``errors`` is spent.
-    """
-
-    def __init__(self, *errors: Exception | None, always: Exception | None = None) -> None:
-        """Stores the errors to raise.
-
-        Args:
-            *errors: Errors to raise on the first calls, in order.
-            always: Error raised on every later call; None returns "ok".
-        """
-        self.errors = list(errors)
-        self.calls = 0
-        self.always = always
-
-    def __call__(self) -> str:
-        """Runs once: raises the next error or returns ``"ok"``.
-
-        Returns:
-            ``"ok"`` when there is no error to raise.
-
-        Raises:
-            Exception: The next scripted error.
-        """
-        self.calls += 1
-        error = self.errors.pop(0) if self.errors else self.always
-        if error is not None:
-            raise error
-        return "ok"
-
-
-def _resilience(fake: FakeTime, deadline: float | None = None, **settings) -> RunResilience:
-    """Returns a run context with default settings changed by ``settings`` and fake time.
-
-    Args:
-        fake: The fake clock, sleep and random source.
-        deadline: Moment, on the fake clock, when the run is out of time.
-        **settings: Environment variables to set, e.g. ``RETRY_MAX="0"``.
-
-    Returns:
-        The resilience context.
-    """
-    return RunResilience(
-        settings=load_run_settings(settings), deadline=deadline,
-        clock=fake.clock, sleep=fake.sleep, random=fake.random,
-    )
-
+from tests.resilience_helpers import REQUEST as _REQUEST
+from tests.resilience_helpers import FakeTime, FlakyCall, make_resilience as _resilience
+from tests.resilience_helpers import status_error as _status_error
+from tests.resilience_helpers import transient as _transient
 
 def _retry_warnings(caplog) -> list[logging.LogRecord]:
     """Returns the WARNING records about a retry."""
