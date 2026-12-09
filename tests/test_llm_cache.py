@@ -4,6 +4,7 @@ The cache lives in ``tmp_path`` and its clock is patched, so no test waits
 or touches the real ``CACHE_DIR``.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -176,6 +177,22 @@ def test_ac_4_3_4_bad_ttl_stops_the_start(raw):
         load_cache_settings({"CACHE_TTL": raw})
 
 
+@pytest.mark.parametrize("raw", ["-1", "abc"])
+def test_ac_4_3_4_bad_ttl_stops_the_run_before_any_call(loop, monkeypatch, raw):
+    from orchestration.graph import run
+    from tests.test_pm_agent import REQUIREMENT
+
+    monkeypatch.setenv("CACHE_TTL", raw)
+    pm = ScriptedChatModel([])
+
+    final = run(REQUIREMENT, pm_model=pm, coder_model=ScriptedChatModel([]))
+
+    assert final.error.startswith("Settings:")
+    assert "CACHE_TTL" in final.error
+    assert pm.calls == []
+    assert final.tasks == []
+
+
 @pytest.mark.parametrize("broken", ["{not json", '{"saved_at": 1000.0}'])
 def test_ac_4_3_5_broken_entry(tmp_path, clock, caplog, broken):
     cache = ResponseCache(tmp_path / "cache", ttl=60)
@@ -285,11 +302,14 @@ def test_ac_4_3_9_role_models_defaults():
     roles = load_role_models({})
 
     assert roles == RoleModels(
-        pm="openai/gpt-5.4-mini",
+        pm="openai/gpt-5.4",
         coder="openai/gpt-5.4-mini",
         evaluation="openai/gpt-5.4-mini",
         qa="anthropic/claude-haiku-5.5",
     )
+    rates = json.loads(Path("docs/rates.json").read_text(encoding="utf-8"))
+    price = {role: rates[getattr(roles, role)]["prompt"] for role in ("pm", "coder", "evaluation", "qa")}
+    assert price["pm"] > max(price["coder"], price["evaluation"], price["qa"])
     example = Path(".env.example").read_text(encoding="utf-8")
     for variable, model_id in (("PM_MODEL", roles.pm), ("LLM_MODEL", roles.coder),
                                ("EVALUATION_MODEL", roles.evaluation), ("QA_MODEL", roles.qa)):
@@ -382,7 +402,6 @@ def test_ac_4_3_12_open_breaker_without_entry(tmp_path, clock, entry):
     if entry == "expired":
         structured_call(_model(cache, [tool_call_reply("Answer", {"value": 7})]), Answer, "Answer.", "Value?", step="test")
         clock[0] += 61
-    files = {path: path.read_text(encoding="utf-8") for path in _entries(tmp_path / "cache")}
     _open_breaker()
     again = _model(cache, [])
 
@@ -391,7 +410,7 @@ def test_ac_4_3_12_open_breaker_without_entry(tmp_path, clock, entry):
 
     assert raised.value.error_class == "circuit_open"
     assert again.calls == []
-    assert {path: path.read_text(encoding="utf-8") for path in _entries(tmp_path / "cache")} == files
+    assert _entries(tmp_path / "cache") == []  # nothing stored; an expired entry is removed (DEC-271)
 
 
 def test_ac_4_3_12_open_breaker_plan_without_entry(isolated_run, tmp_path, clock):
@@ -456,13 +475,67 @@ def test_ac_4_3_21_qa_retry_asks_the_model_again(loop, tmp_path, clock):
     model = _model(cache, [AIMessage("broken"), AIMessage("good")])
 
     async def review(task):
-        """Asks the cached model about task_1: a ``broken`` answer is a QA failure."""
+        """Asks the cached model about task_1 from a worker thread, as ``run_qa`` does.
+
+        A ``broken`` answer is a QA failure.
+        """
         if task.task_id != "task_1":
             return approved(task.task_id)
-        answer = model.invoke(f"Review {task.task_id}").content
+        answer = (await asyncio.to_thread(model.invoke, f"Review {task.task_id}")).content
         return approved(task.task_id) if answer == "good" else qa_broken(task.task_id)
 
     final = run(REQUIREMENT, pm_model=_pm(_task_draft(1)), coder_model=ScriptedChatModel([]), qa_review=review)
 
     assert len(model.calls) == 2
     assert (final.tasks[0].status, final.tasks[0].reviews) == ("done", 1)
+
+
+def test_ac_4_3_22_expired_entry_removed_on_lookup(tmp_path, clock):
+    cache = ResponseCache(tmp_path / "cache", ttl=60)
+    model = _model(cache, [AIMessage("old"), AIMessage("other")])
+    model.invoke("hi")
+    [expired] = _entries(tmp_path / "cache")
+    clock[0] += 30
+    model.invoke("other question")
+    [fresh] = [entry for entry in _entries(tmp_path / "cache") if entry != expired]
+    clock[0] += 31
+
+    with llm_cache.cache_only(), pytest.raises(llm_cache.CacheMiss):
+        model.invoke("hi")
+
+    assert not expired.exists()
+    assert fresh.exists()
+    assert _model(cache, []).invoke("other question").content == "other"
+
+
+def test_ac_4_3_22_clear_removes_leftover_temporary_files(tmp_path, clock):
+    cache = ResponseCache(tmp_path / "cache", ttl=60)
+    _model(cache, [AIMessage("first")]).invoke("hi")
+    leftover = tmp_path / "cache" / "abc123.tmp"
+    leftover.write_text("half", encoding="utf-8")
+    other = tmp_path / "cache" / "notes.txt"
+    other.write_text("keep", encoding="utf-8")
+
+    cache.clear()
+
+    assert _entries(tmp_path / "cache") == []
+    assert not leftover.exists()
+    assert other.exists()
+
+
+@pytest.mark.parametrize("env, note", [
+    ({"CACHE_TTL": "0"}, "Response cache: off (CACHE_TTL=0)."),
+    ({"CACHE_TTL": "120", "CACHE_DIR": "my_cache"}, "Response cache: on, TTL 120 s, folder my_cache."),
+])
+def test_ac_4_3_23_run_states_the_cache_at_start(loop, monkeypatch, caplog, env, note):
+    from orchestration.graph import run
+    from tests.test_pm_agent import REQUIREMENT
+
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    with caplog.at_level(logging.INFO, logger="orchestration.graph"):
+        final = run(REQUIREMENT, pm_model=ScriptedChatModel([]), coder_model=ScriptedChatModel([]))
+
+    assert note in final.progress
+    assert note in [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]

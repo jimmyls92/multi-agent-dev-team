@@ -52,7 +52,7 @@ from agents.pm_agent import MAX_TASKS, make_pm_node
 from agents.qa_agent import Review, make_qa_node
 from orchestration import breaker_memory
 from orchestration.error_handling import RunResilience
-from orchestration.settings import RunSettings, load_run_settings, timeout_warning
+from orchestration.settings import RunSettings, cache_note, load_cache_settings, load_run_settings, timeout_warning
 from orchestration.state import ProjectState
 from orchestration.telemetry import RunTelemetry, current_telemetry
 from orchestration.usage import AGENT_OF_NODE
@@ -374,6 +374,7 @@ def _run(
     state = ProjectState(requirement=requirement)
     try:
         settings = load_run_settings(os.environ)
+        cache = load_cache_settings(os.environ)  # DEC-272: a bad CACHE_TTL stops the start
     except ValueError as exc:
         return _failed(state, f"Settings: {exc}")
     if warning := timeout_warning(settings):  # DEC-236
@@ -396,7 +397,11 @@ def _run(
     state = state.model_copy(update={
         "deadline": time.monotonic() + settings.run_timeout,
         "deadline_at": deadline_at,
-        "progress": [*state.progress, f"Run: time limit {settings.run_timeout} s, until {deadline_at}."],
+        "progress": [
+            *state.progress,
+            f"Run: time limit {settings.run_timeout} s, until {deadline_at}.",
+            cache_note(cache),  # DEC-272
+        ],
     })
     for note in state.progress:
         logger.info(note)

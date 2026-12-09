@@ -190,8 +190,10 @@ class ResponseCache(BaseCache):
         """Returns the stored answer of a request when its entry is fresh.
 
         An entry is fresh when its age is between 0 and ``ttl`` seconds; a
-        save time in the future counts as expired. A file that does not
-        validate is a miss with one WARNING, never a failure (DEC-260).
+        save time in the future counts as expired. An expired entry is
+        deleted, so the folder does not grow without end (DEC-271). A file
+        that does not validate is a miss with one WARNING, never a failure
+        (DEC-260).
 
         Args:
             prompt: The serialised messages.
@@ -217,6 +219,7 @@ class ResponseCache(BaseCache):
             logger.warning("Response cache entry %s is invalid, ignored: %s", path.name, error)
             return None
         if not 0 <= wall_clock() - entry.saved_at <= self.ttl:
+            _remove_expired(path)
             return None
         return [
             ChatGeneration(message=message, generation_info=stored.generation_info)
@@ -256,13 +259,19 @@ class ResponseCache(BaseCache):
             logger.warning("Response cache entry %s not written: %s", path.name, error)
 
     def clear(self, **kwargs: Any) -> None:
-        """Removes every entry file; other files in the folder stay.
+        """Removes every entry file and any half-written one; other files stay.
+
+        A write cut between the temporary file and its rename leaves a
+        ``.tmp`` file behind; it goes too (DEC-271).
 
         Args:
             **kwargs: Ignored; part of LangChain's interface.
         """
-        for path in self.folder.glob("*.json") if self.folder.exists() else []:
-            path.unlink(missing_ok=True)
+        if not self.folder.exists():
+            return
+        for pattern in ("*.json", "*.tmp"):
+            for path in self.folder.glob(pattern):
+                path.unlink(missing_ok=True)
 
 
 def _as_hit(generation: ChatGeneration) -> ChatGeneration:
@@ -285,6 +294,21 @@ def _as_hit(generation: ChatGeneration) -> ChatGeneration:
         "response_metadata": {**meta, "response_cache_hit": True},
     })
     return ChatGeneration(message=message, generation_info=generation.generation_info)
+
+
+def _remove_expired(path: Path) -> None:
+    """Deletes an expired entry, which nothing would read again (DEC-271).
+
+    A file another process holds open cannot always be deleted on Windows;
+    it stays until a later lookup, and the lookup is still a plain miss.
+
+    Args:
+        path: The expired entry file.
+    """
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as error:
+        logger.debug("Expired response cache entry %s not removed: %s", path.name, error)
 
 
 def _write_atomic(path: Path, text: str) -> None:

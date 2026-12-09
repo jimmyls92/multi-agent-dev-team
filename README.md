@@ -55,16 +55,16 @@ in the course guide. Each LLM call has its own timeout, `LLM_TIMEOUT`
 |---|---|---|---|
 | Coder (ReACT passes) | `LLM_MODEL` | `openai/gpt-5.4-mini` | Many calls per task: small and fast (DEC-086) |
 | QA (test drafts, fixes) | `QA_MODEL` | `anthropic/claude-haiku-5.5` | Small and fast; executed tests decide, not the model (DEC-150) |
-| PM | `PM_MODEL` | `openai/gpt-5.4-mini` | 2-4 calls per run that plan the whole project; see the note below (DEC-266) |
+| PM | `PM_MODEL` | `openai/gpt-5.4` | 2-4 calls per run that plan the whole project: a larger model (DEC-086, DEC-270); see the note below |
 | Coder's self-evaluation | `EVALUATION_MODEL` | `openai/gpt-5.4-mini` | 1-2 calls per review; measured on the planted bug (5 of 5) and the linked-list demo before it replaced `openai/gpt-5.4` (DEC-268, `docs/evidence/lab_4_3/evaluation_model.md`) |
 
-**Note on the PM's model (C4.5).** The course asks for a larger model for the
-PM. The OpenRouter organization this project runs on lets only small models
-through its guardrail (`openai/gpt-5.4`, `openai/gpt-5.5`, `openai/gpt-4.1`
-and `anthropic/claude-sonnet-5.5` answer 404 "Model blocked by guardrail"),
-so the default is the small model (DEC-266). The allocation is configuration
-only: `PM_MODEL=openai/gpt-5.4` (priced in `docs/rates.json`) gives the PM the
-larger model with no code change.
+**Note on the PM's model (C4.5).** The PM gets the larger model and the
+Coder and the QA the smaller ones; a test checks it against the prices in
+`docs/rates.json` (AC-4.3-9). An OpenRouter account whose guardrail lets
+only small models through (the larger ones answer 404 "Model blocked by
+guardrail") sets `PM_MODEL=openai/gpt-5.4-mini` in its own `.env`; the
+project's evidence in `docs/evidence/lab_4_3/` was recorded that way
+(DEC-270).
 
 ## Setup
 
@@ -87,8 +87,9 @@ folder, model, attempts and per-test timeout), the Coder-QA loop
 resilience (`RETRY_MAX`, `RETRY_BASE_DELAY`, `RETRY_MAX_DELAY`,
 `BREAKER_COOLDOWN`, `BREAKER_STATE_FILE`), the response cache (`CACHE_TTL`,
 `CACHE_DIR`) and telemetry (`RATES_FILE`, `COST_REPORT_DIR`, `LANGSMITH_*`).
-The loop and resilience settings are read and validated when each run starts
-(DEC-180).
+The loop, resilience and cache settings are read and validated when each run
+starts: an invalid value ends the run with `Settings: ...` before any model
+call (DEC-180, DEC-272).
 
 ## Running the team
 
@@ -225,6 +226,13 @@ agent's loop; the SDK's own retries are off (`max_retries=0`, DEC-234).
 A real run against an address where nothing listens is in
 `docs/evidence/lab_4_2/unreachable_provider.md` (AC-4.2-37).
 
+**Forcing a failure: turn the response cache off.** A requirement already run
+within the TTL gets the PM's answers from the cache, so a forced outage (a
+bad base URL, an invalid key) would not show at the PM: no retry, no breaker
+transition. Run such checks with `CACHE_TTL=0` (or an empty `CACHE_DIR`).
+Each run states the cache in its first progress lines, e.g.
+`Response cache: on, TTL 3600 s, folder .llm_cache.` (DEC-272).
+
 ### Cache, cost and traces (Module 4, C4.1, C4.4, C4.5)
 
 Every run leaves three records with the same id, the `<run_id>` the final
@@ -258,7 +266,8 @@ still run on a hit and their effects (files written, scripts run) happen
 again. Settings:
 
 - `CACHE_TTL`: seconds an answer stays fresh, 3600 by default; an older entry
-  is never used. `CACHE_TTL=0` turns the cache off.
+  is never used, and it is deleted when a lookup finds it (DEC-271).
+  `CACHE_TTL=0` turns the cache off.
 - `CACHE_DIR`: the folder, `.llm_cache` by default (outside git).
 
 A hit costs 0 tokens and 0 USD and is counted in `response_cache_hits`. This
@@ -756,9 +765,14 @@ Specs with the acceptance criteria and tests of each lab:
 **C2.1 Specification**
 - The PM is a fixed two-call pipeline, spec then tasks, on a larger model
   (`PM_MODEL`); it never raises, failures end in `error` — DEC-086, DEC-087,
-  DEC-093
+  DEC-270
 - The spec has name, description, markdown details and acceptance criteria;
   every criterion must be covered by a task — DEC-083
+- A requirement's "covered by tests" clause is met by the QA, which writes
+  and runs the tests of every task (C3.1): the spec states it under
+  Constraints & Assumptions instead of as a criterion, so no task is made of
+  tests, and a task whose Python files are all test files fails validation
+  — DEC-267
 - 2 to 8 tasks, as few as the requirement allows; several tasks may extend
   the same file; every task changes Python code — DEC-081, DEC-084, DEC-117
 - Task criteria are structured Given/When/Then — DEC-095
@@ -859,7 +873,8 @@ Specs: [`docs/specs/lab_3_1_mcp_server.md`](docs/specs/lab_3_1_mcp_server.md),
   DEC-172, DEC-177, DEC-182, DEC-183, DEC-196
 - A version with only Low bugs is sent unchanged; the critique-driven
   revision is shown by AC-3.3-41 and `docs/evidence/lab_3_3/` — DEC-182
-- The evaluation uses a larger model and no memory — DEC-173, DEC-200
+- The evaluation uses the small model, measured on the planted bug, and no
+  memory — DEC-173, DEC-256, DEC-268
 
 **C3.5 Protocol**
 - A2A for the Coder ↔ QA loop; MCP stays as the QA's file access — DEC-162

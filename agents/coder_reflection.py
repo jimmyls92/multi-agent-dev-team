@@ -590,8 +590,8 @@ def evaluation_model() -> BaseChatModel:
     """Returns the self-evaluation's configured chat model (``EVALUATION_MODEL``).
 
     Built through the Coder's ``get_chat_model`` (DEC-193); the id is read on
-    every call (DEC-190). The default is the larger model of DEC-200, measured
-    against the small one in DEC-256.
+    every call (DEC-190). The default is the small model, measured against
+    the larger one of DEC-200 in DEC-256 (DEC-268).
 
     Returns:
         The shared chat model for the evaluation's model id.

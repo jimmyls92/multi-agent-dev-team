@@ -20,6 +20,7 @@ from langchain_core.tracers.base import BaseTracer
 from langchain_core.tracers.schemas import Run
 
 from orchestration.cost_report import CostReport
+from orchestration.llm_cache import ResponseCache
 from orchestration.graph import run
 from orchestration.run_log import RunFinishedLine, read_log
 from orchestration.telemetry import RunTelemetry
@@ -476,3 +477,18 @@ def test_ac_4_1_23_live_single_trace(isolated_run, tmp_path, monkeypatch):
         for field in ("agent_name", "token_count", "tool_calls", "duration_ms"):
             assert meta.get(field) is not None, (span.name, field)
     assert sum(r.extra["metadata"]["token_count"] for r in spans) == report.total.total_tokens
+
+
+@pytest.mark.timeout(120)
+def test_ac_4_3_13_hits_in_the_pm_span(isolated_run, tmp_path):
+    cache = ResponseCache(tmp_path / "llm_cache", ttl=3600)
+    _two_task_run(isolated_run, tmp_path, pm_cache=cache)
+    telemetry = RunTelemetry(RATES)
+    tracer = MemoryTracer()
+    telemetry.callbacks.append(tracer)
+
+    _two_task_run(isolated_run, tmp_path, telemetry, pm_cache=cache)
+
+    hits = {meta(span)["node"]: meta(span)["response_cache_hits"] for span in tracer.spans()}
+    assert hits.pop("pm") == 2
+    assert set(hits.values()) == {0}

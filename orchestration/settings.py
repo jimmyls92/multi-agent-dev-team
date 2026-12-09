@@ -130,8 +130,23 @@ def load_cache_settings(env: Mapping[str, str]) -> CacheSettings:
     )
 
 
-# DEC-266: the account's guardrail allows only small models; C4.5 asks for a larger PM model.
-DEFAULT_PM_MODEL = "openai/gpt-5.4-mini"
+def cache_note(settings: CacheSettings) -> str:
+    """Returns the line that states the response cache at the start of a run (DEC-272).
+
+    Args:
+        settings: The response cache's settings.
+
+    Returns:
+        ``Response cache: off (CACHE_TTL=0).`` or ``Response cache: on,
+        TTL <n> s, folder <folder>.``
+    """
+    if settings.ttl == 0:
+        return "Response cache: off (CACHE_TTL=0)."
+    return f"Response cache: on, TTL {settings.ttl} s, folder {settings.folder}."
+
+
+# C4.5: larger model for the PM; an account limited to small models sets PM_MODEL (DEC-270).
+DEFAULT_PM_MODEL = "openai/gpt-5.4"
 DEFAULT_CODER_MODEL = "openai/gpt-5.4-mini"  # C4.5: small, fast model
 DEFAULT_EVALUATION_MODEL = "openai/gpt-5.4-mini"  # C4.5: small model, measured in DEC-256 (DEC-268)
 DEFAULT_QA_MODEL = "anthropic/claude-haiku-5.5"  # C4.5: small, fast model (DEC-150)

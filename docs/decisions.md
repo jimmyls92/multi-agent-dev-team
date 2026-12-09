@@ -5575,7 +5575,7 @@ A decision can mix bases; then each part states its own.
 - Code: none (IMP-035)
 
 ### DEC-266 The PM defaults to the small model `openai/gpt-5.4-mini`
-- Date: 2026-12-09 · Area: Cost and models (Lab 4.3, T6) · Status: accepted
+- Date: 2026-12-09 · Area: Cost and models (Lab 4.3, T6) · Status: superseded by DEC-270
 - Basis: Preferred — the user's call; supersedes DEC-086 and DEC-093.
   Risk to C4.5, whose Met asks for a larger model for the PM
 - Context: the live runs of T6 failed at the PM's first call: the
@@ -5661,3 +5661,69 @@ A decision can mix bases; then each part states its own.
   cannot tell, the check comes later); no cache for the QA (loses its hits).
 - Code: `orchestration/llm_cache.py` — `fresh_answers`, `ResponseCache.lookup`;
   `agents/qa_agent.py` — `make_qa_node`
+
+### DEC-270 The PM defaults to the larger model again; a limited account sets `PM_MODEL`
+- Date: 2026-12-09 · Area: Cost and models (Lab 4.3, R1) · Status: accepted
+- Basis: Required (C4.5: a larger model for the PM, smaller and faster ones
+  for the Coder and the QA); supersedes DEC-266, restores the intent of
+  DEC-086
+- Context: the independent review of Lab 4.3 found that with DEC-266 the PM
+  and the Coder share `openai/gpt-5.4-mini`, so C4.5 would be Not Yet: the
+  assessor runs the shipped defaults and `.env.example` with their own key,
+  and a README note that an override exists is not a role allocation. The
+  test of AC-4.3-9 also asserted the opposite of the criterion.
+- Decision: `DEFAULT_PM_MODEL` and `.env.example` use `openai/gpt-5.4`. An
+  account whose guardrail allows only small models, like the one this
+  project is developed on, sets `PM_MODEL=openai/gpt-5.4-mini` in its own
+  `.env`. The test of AC-4.3-9 asserts that the PM's prompt price in
+  `docs/rates.json` is above the Coder's, the self-evaluation's and the
+  QA's, so a small default for the PM fails it.
+- Why: the assessor's configuration is the one graded; the local limit is
+  the developer's, and the variable already exists for it.
+- Alternatives: keep the small default and move the Coder and the QA to
+  `anthropic/claude-haiku-5.5` (the PM would be "larger" only relative to
+  them, and the Coder's quality untested); compare models by name (a name
+  says nothing about size).
+- Code: `orchestration/settings.py` — `DEFAULT_PM_MODEL`; `.env.example`;
+  `tests/test_llm_cache.py` — `test_ac_4_3_9_role_models_defaults`
+
+### DEC-271 Expired cache entries are deleted when read; `clear` removes half-written files
+- Date: 2026-12-09 · Area: Cost (Lab 4.3, R1) · Status: accepted
+- Basis: Preferred
+- Context: the review found that the cache folder only grows: an expired
+  entry is ignored but never deleted, and a write cut between the temporary
+  file and its rename leaves a `.tmp` file that `clear` never removed.
+- Decision: a lookup that finds an expired entry (older than the TTL, or
+  saved in the future) deletes it before answering a miss; a failed delete
+  is logged at DEBUG and the lookup is still a plain miss. `clear` removes
+  the `.json` entries and the `.tmp` files; other files in the folder stay.
+- Why: it costs one delete on a path already in hand and needs no sweep or
+  extra process. The TTL belongs to each run, so a run with a short TTL
+  deletes entries that a run with a longer TTL could still have used; that
+  run has already asked not to use them.
+- Alternatives: sweep the whole folder at the start of each run (slower
+  with many entries, same TTL caveat); a size cap with least-recently-used
+  eviction (more code than the course needs).
+- Code: `orchestration/llm_cache.py` — `ResponseCache._fresh`,
+  `_remove_expired`, `ResponseCache.clear`
+
+### DEC-272 The run checks the cache settings at the start and states them
+- Date: 2026-12-09 · Area: Cost (Lab 4.3, R1) · Status: accepted
+- Basis: Preferred (AC-4.3-4: a bad `CACHE_TTL` stops the start)
+- Context: `CACHE_TTL` was read only when a chat model was built, so a bad
+  value failed inside the PM node instead of at the start, unlike the other
+  run settings. And with the cache on, an assessor who repeats a
+  requirement to force a failure may get the PM's answers from the cache,
+  with no retry or breaker to see, and nothing in the output said so.
+- Decision: `run` reads the cache settings next to the run settings, so a
+  bad value ends the run with `Settings: ...` before any model call. Its
+  first progress notes add `Response cache: on, TTL <n> s, folder <dir>.`
+  or `Response cache: off (CACHE_TTL=0).`, logged at INFO with the others.
+  The README tells to run forced-failure checks with `CACHE_TTL=0`.
+- Why: every run setting fails the same way and at the same moment; the
+  note makes a cached answer explainable from the run's own output.
+- Alternatives: a WARNING whenever the cache is on (it is the normal case,
+  not a problem); turning the cache off when a failure is forced (the run
+  cannot know).
+- Code: `orchestration/graph.py` — `_run`; `orchestration/settings.py` —
+  `cache_note`
