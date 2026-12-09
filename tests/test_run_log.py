@@ -84,7 +84,7 @@ def test_ac_4_1_17_run_log_lines(isolated_run, tmp_path, log_dir):
         assert line.model_dump(exclude_none=True, exclude={"event", "run_id", "status"}) == expected
     raw = [json.loads(text) for text in (log_dir / f"{telemetry.run_id}.jsonl").read_text().splitlines()]
     assert all(set(r) <= {"event", "run_id", "agent_name", "node", "task_id", "review_n", "duration_ms", "token_count",
-                          "tool_calls", "retries", "status", "tool_calls_by_name", "tool_errors"}
+                          "tool_calls", "retries", "response_cache_hits", "status", "tool_calls_by_name", "tool_errors"}
                for r in raw if r["event"] == "node")
 
 

@@ -50,11 +50,14 @@ class NodeStats:
         tools: Tool calls by tool name.
         tool_errors: Tool calls that returned an error.
         retries: Retries of LLM, tool and MCP calls (DEC-225).
+        response_cache_hits: Model calls answered by our response cache
+            (DEC-262); not the provider's KV cache (``cached_tokens``).
     """
     tokens: int = 0
     tools: Counter = field(default_factory=Counter)
     tool_errors: int = 0
     retries: int = 0
+    response_cache_hits: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def add_tokens(self, n: int) -> None:
@@ -81,6 +84,11 @@ class NodeStats:
         """Adds one retry."""
         with self._lock:
             self.retries += 1
+
+    def add_response_cache_hit(self) -> None:
+        """Adds one model call answered by the response cache (DEC-262)."""
+        with self._lock:
+            self.response_cache_hits += 1
 
 
 # The node execution that is running; set by the node guard (DEC-213).
@@ -122,6 +130,8 @@ class UsageRecord(BaseModel):
         provider_cost_usd: Cost the provider reported, only as a cross-check.
         priced: False when the model has no rate, so ``cost_usd`` is 0.
         usage_missing: True when the response carried no usable token counts.
+        response_cache_hit: True when our response cache gave the answer: 0
+            tokens and 0 cost (DEC-262).
     """
     model_config = ConfigDict(frozen=True)
 
@@ -136,6 +146,7 @@ class UsageRecord(BaseModel):
     provider_cost_usd: float | None = None
     priced: bool = True
     usage_missing: bool = False
+    response_cache_hit: bool = False
 
 
 class UsageRecorder:
@@ -161,6 +172,7 @@ class UsageRecorder:
         model: str,
         usage: dict[str, Any] | None,
         provider_cost: Any = None,
+        response_cache_hit: bool = False,
     ) -> UsageRecord:
         """Records one finished call and returns the record.
 
@@ -169,6 +181,7 @@ class UsageRecorder:
             model: Model id of the call.
             usage: LangChain's ``usage_metadata`` of the response, or None.
             provider_cost: Cost reported by the provider, if any.
+            response_cache_hit: Whether our response cache gave the answer.
 
         Returns:
             The new record. A response without integer token counts gives a
@@ -179,6 +192,7 @@ class UsageRecorder:
         task_id = current_task_id.get()
         tokens = _tokens(usage)
         extra = {"provider_cost_usd": float(provider_cost)} if _is_number(provider_cost) else {}
+        extra["response_cache_hit"] = response_cache_hit
         if tokens is None:
             logger.warning("%s: the response of %s carried no usable usage; not counted", node, model)
             record = UsageRecord(
@@ -201,6 +215,8 @@ class UsageRecorder:
         stats = current_stats.get()
         if stats is not None:
             stats.add_tokens(record.prompt_tokens + record.completion_tokens)
+            if record.response_cache_hit:
+                stats.add_response_cache_hit()
         return record
 
 
@@ -303,7 +319,8 @@ class UsageCallback(BaseCallbackHandler):
         if model == UNKNOWN:
             model = meta.get("model_name") or UNKNOWN
         provider_cost = (meta.get("token_usage") or {}).get("cost")
-        self.recorder.add(node, model, getattr(message, "usage_metadata", None), provider_cost)
+        hit = meta.get("response_cache_hit") is True  # DEC-262
+        self.recorder.add(node, model, getattr(message, "usage_metadata", None), provider_cost, hit)
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
         """Forgets a call that failed: it returned no usage.

@@ -40,6 +40,8 @@ class SpanMetadata(BaseModel):
         duration_ms: Time the node took, in milliseconds.
         retries: Retries of its LLM, tool and MCP calls; 0 when none
             (DEC-225).
+        response_cache_hits: Its model calls answered by our response
+            cache; 0 when none. Not the provider's KV cache (DEC-262).
         task_id: Task the node worked on; None for the PM.
         review_n: The k-th pass or review of the task; None for the PM.
         tool_calls_by_name: Tool calls by name; None when there were none.
@@ -60,6 +62,7 @@ class SpanMetadata(BaseModel):
     tool_calls: int
     duration_ms: float
     retries: int = 0
+    response_cache_hits: int = 0
     task_id: str | None = None
     review_n: int | None = None
     tool_calls_by_name: dict[str, int] | None = None

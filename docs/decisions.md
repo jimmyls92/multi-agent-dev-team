@@ -5494,9 +5494,22 @@ A decision can mix bases; then each part states its own.
   log and the cost report, and the totals still reconcile (C4.4). The word
   `cached` alone is never used for our cache. `cached_tokens` keeps its
   meaning and the README calls it "provider prompt cache (KV)".
+- Details (T4): the cache marks the answer it hands back (the file keeps
+  the original counts), so the recorder, LangSmith and the report agree.
+  `calls` counts every model call that answered, hits included, as LangSmith
+  shows them; `response_cache_hits` says how many were free. The field is
+  always present, 0 included, like `retries` (DEC-225).
 - Why: each number says which cache it is about.
-- Alternatives: `cached` (clashes with `cached_tokens`).
-- Code: pending (Lab 4.3)
+- Alternatives: `cached` (clashes with `cached_tokens`); keep the original
+  tokens and subtract them in the recorder (LangSmith would show tokens that
+  were not paid); leave hits out of `calls` (the trace would show more LLM
+  calls than the report).
+- Code: `orchestration/llm_cache.py::_as_hit`;
+  `orchestration/usage.py::UsageRecord.response_cache_hit`,
+  `NodeStats.response_cache_hits`, `UsageCallback.on_llm_end`;
+  `orchestration/tracing.py::SpanMetadata`, `orchestration/run_log.py::NodeLine`,
+  `orchestration/node_guard.py::_span_metadata`,
+  `orchestration/cost_report.py::Totals`
 
 ### DEC-263 `agent_name` rides on the graph nodes; the step on each call's config
 - Date: 2026-12-09 · Area: Observability (Lab 4.3, technical) · Status: accepted

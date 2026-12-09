@@ -316,7 +316,7 @@ Task status: todo | map | in progress | review | done
   importable from their agents. Until T4 a hit still reports the original
   call's tokens in the cost report.
 
-### T3 — Open breaker returns a fresh entry · review
+### T3 — Open breaker returns a fresh entry · done
 
 - **Covers:** AC-4.3-11, AC-4.3-12; DEC-264
 - **Map** (approved 2026-12-09):
@@ -334,9 +334,23 @@ Task status: todo | map | in progress | review | done
   `create_agent` middleware share `call_model`; tools and MCP keep
   `call_resilient` without a cache.
 
-### T4 — Hits counted apart from the KV cache · todo
+### T4 — Hits counted apart from the KV cache · review
 
 - **Covers:** AC-4.3-13
+- **Map** (approved 2026-12-09):
+  - Files: `orchestration/llm_cache.py`, `orchestration/usage.py`,
+    `orchestration/tracing.py`, `orchestration/run_log.py`,
+    `orchestration/node_guard.py`, `orchestration/cost_report.py`,
+    `tests/test_usage.py`, `tests/test_run_log.py` (all modified)
+  - `lookup` hands back a copy with 0 tokens, no provider cost and
+    `response_cache_hit: true`; `UsageRecord.response_cache_hit`;
+    `response_cache_hits` in `NodeStats`, `SpanMetadata`, `NodeLine` and
+    `Totals`
+- **Run it yourself:** `pytest -q tests/test_usage.py -k 4_3_13`
+- **Review notes:** `calls` keeps every answered call, hits included, so the
+  report matches the LLM runs LangSmith shows; the field is always present,
+  0 included; `test_ac_4_1_17_run_log_lines` lists the node line's fields
+  and now includes `response_cache_hits`.
 
 ### T5 — Agent and step on every LLM run, spend summaries · todo
 

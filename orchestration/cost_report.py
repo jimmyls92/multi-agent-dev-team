@@ -26,7 +26,10 @@ class Totals(BaseModel):
     """Tokens and cost of a group of LLM calls.
 
     Attributes:
-        calls: Number of calls.
+        calls: Number of model calls that answered, response cache hits
+            included, as LangSmith shows them (DEC-262).
+        response_cache_hits: How many of them our response cache answered,
+            at no cost; not the provider's KV cache (``cached_tokens``).
         prompt_tokens: Prompt tokens, cached ones included.
         cached_tokens: Prompt tokens served from the provider's cache.
         completion_tokens: Completion tokens.
@@ -38,6 +41,7 @@ class Totals(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     calls: int = 0
+    response_cache_hits: int = 0
     prompt_tokens: int = 0
     cached_tokens: int = 0
     completion_tokens: int = 0
@@ -119,6 +123,7 @@ def _totals(records: Iterable[UsageRecord]) -> Totals:
     provider = [r.provider_cost_usd for r in records if r.provider_cost_usd is not None]
     return Totals(
         calls=len(records),
+        response_cache_hits=sum(r.response_cache_hit for r in records),
         prompt_tokens=prompt,
         cached_tokens=sum(r.cached_tokens for r in records),
         completion_tokens=completion,

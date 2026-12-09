@@ -7,6 +7,7 @@ invalid table stops the run. The first two run the whole team graph with
 fake models; the rest feed the callback one response at a time.
 """
 
+import json
 import logging
 import uuid
 
@@ -16,7 +17,11 @@ from langchain_core.outputs import ChatGeneration, LLMResult
 
 from agents.pm_agent import DEFAULT_PM_MODEL
 from agents.qa_agent import DEFAULT_QA_MODEL, QASettings, run_qa
+from orchestration.cost_report import CostReport, Totals
 from orchestration.graph import run
+from orchestration.llm_cache import ResponseCache
+from orchestration.run_log import NodeLine
+from orchestration.tracing import SpanMetadata
 from orchestration.pricing import ModelRate, RateTable, RatesError, load_rates
 from orchestration.telemetry import DEFAULT_RATES_FILE, RunTelemetry
 from orchestration.workspace import REPO_ROOT
@@ -137,7 +142,7 @@ def _linked_list_draft() -> dict:
 
 def _team_run(
     isolated_run, tmp_path, qa_script: list[AIMessage], coder_script: list[AIMessage],
-    telemetry: RunTelemetry | None = None,
+    telemetry: RunTelemetry | None = None, pm_cache: ResponseCache | None = None,
 ):
     """Runs the whole team on two tasks with fake models and a real QA for the first.
 
@@ -147,17 +152,18 @@ def _team_run(
         qa_script: Replies of the QA's test-writing model.
         coder_script: Replies of the Coder's model (ReACT and evaluation).
         telemetry: The run's telemetry; None makes one with the test rates.
+        pm_cache: A response cache for the PM's model; None runs it without.
 
     Returns:
         The telemetry of the run and the models used (PM, Coder, QA).
     """
     telemetry = telemetry or RunTelemetry(RATES)
 
-    def probe(replies):
+    def probe(replies, cache=None):
         """Returns a probe model that reads this run's telemetry."""
-        return ProbeModel(_with_usage(replies), telemetry=telemetry, seen=[], model_name="model-a")
+        return ProbeModel(_with_usage(replies), telemetry=telemetry, seen=[], model_name="model-a", cache=cache)
 
-    pm = probe([_spec_reply(), _tasks_reply([_linked_list_draft(), _task_draft(2)])])
+    pm = probe([_spec_reply(), _tasks_reply([_linked_list_draft(), _task_draft(2)])], pm_cache)
     coder = probe(coder_script)
     qa_model = probe(qa_script)
     settings = QASettings(workspace_dir=tmp_path / "workspace_qa", model="fake", max_attempts=2, test_timeout=2)
@@ -174,11 +180,11 @@ def _team_run(
     return telemetry, (pm, coder, qa_model)
 
 
-def _two_task_run(isolated_run, tmp_path, telemetry=None):
+def _two_task_run(isolated_run, tmp_path, telemetry=None, pm_cache=None):
     """Returns a run where both tasks are approved at the first review."""
     coder = successful_task(LINKED_LIST, "linked_list.py") + [clean_evaluation(2)]
     coder += successful_task("X = 1\n", "file_2.py") + [clean_evaluation(1)]
-    return _team_run(isolated_run, tmp_path, [_draft_reply(VALID_DRAFT)], coder, telemetry)
+    return _team_run(isolated_run, tmp_path, [_draft_reply(VALID_DRAFT)], coder, telemetry, pm_cache)
 
 
 def _looping_run(isolated_run, tmp_path, telemetry=None):
@@ -293,3 +299,35 @@ def test_the_default_rate_file_prices_the_default_models():
 
     for model in (DEFAULT_PM_MODEL, DEFAULT_QA_MODEL, "openai/gpt-4.1-mini"):
         assert rates.cost(model, 1000, 0, 1000) > 0
+
+
+@pytest.mark.timeout(120)
+def test_ac_4_3_13_hit_counted_apart(isolated_run, tmp_path):
+    cache = ResponseCache(tmp_path / "llm_cache", ttl=3600)
+    _two_task_run(isolated_run, tmp_path, pm_cache=cache)
+
+    telemetry, (pm, _, _) = _two_task_run(isolated_run, tmp_path, pm_cache=cache)
+
+    assert pm.calls == []
+    records = telemetry.recorder.records
+    hits = [r for r in records if r.agent_name == "pm"]
+    assert len(hits) == 2
+    for record in hits:
+        assert record.response_cache_hit
+        assert (record.prompt_tokens, record.cached_tokens, record.completion_tokens) == (0, 0, 0)
+        assert record.cost_usd == 0 and record.provider_cost_usd is None
+    assert not any(r.response_cache_hit for r in records if r.agent_name != "pm")
+    report = CostReport.model_validate_json(telemetry.cost_report_path().read_text(encoding="utf-8"))
+    assert (report.agents["pm"].calls, report.agents["pm"].response_cache_hits) == (2, 2)
+    assert report.agents["coder"].response_cache_hits == report.agents["qa"].response_cache_hits == 0
+    assert report.total.response_cache_hits == 2
+    assert report.total.calls == len(records)
+    assert report.total.cost_usd == pytest.approx(sum(r.cost_usd for r in records))
+    assert report.total.prompt_tokens == sum(r.prompt_tokens for r in records)
+    lines = [json.loads(line) for line in telemetry.log.path.read_text(encoding="utf-8").splitlines()]
+    nodes = [line for line in lines if line["event"] == "node"]
+    assert [line["response_cache_hits"] for line in nodes if line["agent_name"] == "pm"] == [2]
+    assert all(line["response_cache_hits"] == 0 for line in nodes if line["agent_name"] != "pm")
+    for model in (Totals, NodeLine, SpanMetadata):
+        assert "response_cache_hits" in model.model_fields
+        assert "cached" not in model.model_fields

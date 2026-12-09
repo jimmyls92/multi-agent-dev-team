@@ -160,9 +160,10 @@ class ResponseCache(BaseCache):
             hits = _hits.get()
             if hits is not None:
                 hits[0] += 1
-        elif _cache_only.get():
+            return [_as_hit(generation) for generation in found]
+        if _cache_only.get():
             raise CacheMiss("no fresh answer in the response cache")
-        return found
+        return None
 
     def _fresh(self, prompt: str, llm_string: str) -> list[Generation] | None:
         """Returns the stored answer of a request when its entry is fresh.
@@ -241,6 +242,28 @@ class ResponseCache(BaseCache):
         """
         for path in self.folder.glob("*.json") if self.folder.exists() else []:
             path.unlink(missing_ok=True)
+
+
+def _as_hit(generation: ChatGeneration) -> ChatGeneration:
+    """Returns a stored answer as a hit: no tokens, no provider cost, and marked (DEC-262).
+
+    The file keeps the original counts; only the answer handed back changes,
+    so the usage recorder, LangSmith and the cost report all see a call
+    that cost nothing.
+
+    Args:
+        generation: The stored answer.
+
+    Returns:
+        A copy with 0 tokens, without ``token_usage`` and with
+        ``response_cache_hit: true`` in its response metadata.
+    """
+    meta = {k: v for k, v in generation.message.response_metadata.items() if k != "token_usage"}
+    message = generation.message.model_copy(update={
+        "usage_metadata": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+        "response_metadata": {**meta, "response_cache_hit": True},
+    })
+    return ChatGeneration(message=message, generation_info=generation.generation_info)
 
 
 def _write_atomic(path: Path, text: str) -> None:
