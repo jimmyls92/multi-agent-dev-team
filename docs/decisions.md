@@ -5948,3 +5948,27 @@ A decision can mix bases; then each part states its own.
   its files; only the prompt covers it.
 - Code: `agents/pm_agent.py` — `TASKS_SYSTEM_PROMPT`, `SCAFFOLDING_FILES`,
   `_is_scaffolding_file`, `TaskDraft._has_python_file`
+
+### DEC-287 The container prepares the mounted folders as root, then runs the agent as `app`
+- Date: 2026-12-09 · Area: Deployment (Lab 4.4, T6) · Status: accepted
+- Basis: Required (C4.8: a clean `docker compose up` runs the task);
+  Preferred for the way; refines DEC-276 and DEC-282
+- Context: the run's records are folders mounted from the host (DEC-275),
+  and a clean clone has none of them: git does not keep them. Docker creates
+  a missing host folder as root. Docker Desktop (Windows, Mac) lets any user
+  write there, but on a native Linux host an agent started as a non-root
+  user (`USER app`) could not, and the assessor's clean start would fail.
+- Decision: the image's `ENTRYPOINT` is `docker-entrypoint.sh`, which starts
+  as root, creates each mounted folder and gives it to the `app` user, then
+  replaces itself with the command as `app` (`setpriv --reuid=app
+  --regid=app --init-groups`). The agent and the code it generates never run
+  as root. Started with another user (`--user`), it runs the command as is.
+  `setpriv` keeps root's `HOME`, so the script sets `HOME=/home/app`, where
+  the build cached the embedding model; without it the first live run failed
+  every task with `Permission denied: '/root/.cache'`.
+  AC-4.4-23 checks the drop of privileges instead of a final `USER`.
+- Why: works from a clean clone on every host, with no step before `up`.
+- Alternatives: `USER app` and a `mkdir` in the README before `up` (not a
+  clean start on Linux); named volumes instead of host folders (the records
+  would not be visible on the host, against DEC-275).
+- Code: `docker-entrypoint.sh`, `Dockerfile`

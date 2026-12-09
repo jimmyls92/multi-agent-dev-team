@@ -1,0 +1,46 @@
+$ docker compose run --rm --no-deps --entrypoint /app/docker-entrypoint.sh agent sh -c "id; echo HOME=$HOME"
+uid=1000(app) gid=1000(app) groups=1000(app)
+HOME=/home/app
+
+$ docker run --rm --entrypoint sh t6_clean-agent -c "ls -A /app"
+.dockerignore
+.env.example
+.gitattributes
+.gitignore
+CLAUDE.md
+Dockerfile
+README.md
+agents
+constraints.txt
+docker-compose.yml
+docker-entrypoint.sh
+docs
+llm_client.py
+main.py
+memory.py
+orchestration
+pytest.ini
+requirements.txt
+tests
+tools
+
+$ ... find / -xdev for .env, .llm_cache, .chroma, cost_reports, run_logs, workspace_* (empty = none)
+
+$ ... env names baked into the image (GPG_KEY is the python image key id for its release signature, not a secret)
+GPG_KEY
+HOME
+HOSTNAME
+LANG
+PATH
+PIP_DISABLE_PIP_VERSION_CHECK
+PIP_NO_CACHE_DIR
+PWD
+PYTHONDONTWRITEBYTECODE
+PYTHONUNBUFFERED
+PYTHON_SHA256
+PYTHON_VERSION
+
+$ ... grep -rIlE for OpenRouter/OpenAI key patterns under /app (empty = none)
+
+$ docker image inspect t6_clean-agent --format "{{json .Config.Env}}"
+["PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","LANG=C.UTF-8","GPG_KEY=A035C8C19219BA821ECEA86B64E628F8D684696D","PYTHON_VERSION=3.11.18","PYTHON_SHA256=9120e0a653868f6e3698d36cdd99e5a58903ec9469e448f21d98f7b16d8fa290","PYTHONUNBUFFERED=1","PYTHONDONTWRITEBYTECODE=1","PIP_NO_CACHE_DIR=1","PIP_DISABLE_PIP_VERSION_CHECK=1"]

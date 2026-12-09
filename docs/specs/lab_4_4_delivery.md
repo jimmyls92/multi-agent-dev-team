@@ -283,7 +283,7 @@ Tests in `tests/test_coder_limits.py`, with `ScriptedChatModel`.
   corrective retry returns a valid list and no packaging-only task reaches
   the state; a task with code and its `__init__.py` is accepted
 
-### Docker (DEC-275, DEC-276, DEC-282, DEC-283)
+### Docker (DEC-275, DEC-276, DEC-282, DEC-283, DEC-287)
 
 #### AC-4.4-23 — The Dockerfile meets the rubric
 
@@ -292,9 +292,10 @@ Tests in `tests/test_coder_limits.py`, with `ScriptedChatModel`.
 - **Given** `Dockerfile` and `.dockerignore`
 - **When** they are parsed
 - **Then** the base is `python:3.11-slim`, `requirements.txt` is installed,
-  there is an `ENTRYPOINT`, the last `USER` is not root, and
-  `.dockerignore` excludes `.env`, `.llm_cache`, `.chroma`, both workspaces,
-  `docs/run_logs` and `docs/cost_reports`
+  there is an `ENTRYPOINT`, the entrypoint prepares the mounted folders and
+  runs the agent as the non-root `app` user (DEC-287; checked live with
+  `id -u` in AC-4.4-25), and `.dockerignore` excludes `.env`, `.llm_cache`,
+  `.chroma`, both workspaces, `docs/run_logs` and `docs/cost_reports`
 
 #### AC-4.4-24 — The compose file meets the rubric
 
@@ -450,10 +451,28 @@ Task status: todo | map | in progress | review | done
   evidence ran before T5b; the change only rejects packaging-only tasks,
   which neither run had.
 
-### T6 — Docker · todo
+### T6 — Docker · done
 
 - **Covers:** AC-4.4-23..AC-4.4-26
 - **Needs:** Docker Desktop with WSL2 integration on the user's machine.
+- **Map** (approved 2026-12-09):
+  - Files: `Dockerfile`, `docker-compose.yml` (rewritten from the
+    placeholders); `docker-entrypoint.sh`, `.dockerignore`,
+    `tests/test_docker_files.py` (new); DEC-287; `docs/evidence/c4_8/` (new)
+    and its section in `docs/evidence/README.md`; `README.md` (Docker
+    section, repository layout)
+- **Run it yourself:** `pytest -q tests/test_docker_files.py`; from a clean
+  clone with `.env`: `docker compose build --no-cache && docker compose up
+  --abort-on-container-exit --exit-code-from agent`
+- **Review notes:** the first clean run ended `partially_completed`: every
+  task failed with `Permission denied: '/root/.cache'`, because `setpriv`
+  keeps root's `HOME` and the embedding model is cached under the `app`
+  user's. The entrypoint now sets `HOME=/home/app` (DEC-287, checked by
+  AC-4.4-23). The second run, rebuilt without cache from the same clean
+  clone, ended `success` (23 calls, 0.064 USD) and its code passes the BST
+  fixture. Chroma is `chromadb/chroma:1.5.9`, which has `bash` but no
+  `curl`, so its health check reads the heartbeat through bash's
+  `/dev/tcp`.
 
 ### T7 — README pass and assessor walkthrough · todo
 

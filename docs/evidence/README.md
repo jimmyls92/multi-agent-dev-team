@@ -111,3 +111,22 @@ QA's tests, check the files the Coder wrote (DEC-273, DEC-280).
 | `c4_7/api/fixture.txt` | The request fixture (`tests/api_fixture.py`) in process and against the real server: `/health`, `/echo` and four invalid bodies answered 400. | as above |
 | `c4_7/api/cost_report.json` | The API run's cost report: `success`, 48 LLM calls, 0.144 USD; task_2 approved at review 2, the others at review 1. | as above |
 | `c4_7/api/run_log.jsonl` | The run log: one line per agent step and per closed task, then `run_finished`. | as above |
+
+## C4.8 — A clean `docker compose up` runs the BST task
+
+A fresh `git clone` in a folder outside the repo with only `.env` added,
+then `docker compose build --no-cache` and `docker compose up
+--abort-on-container-exit --exit-code-from agent` (DEC-275, DEC-287). The
+clone's folder is shown as `<clone>`.
+
+| File | What it shows | Reproduce |
+|---|---|---|
+| `c4_8/build.log` | The image built from nothing: `python:3.11-slim`, the pinned requirements, the embedding model downloaded as `app`, `Image t6_clean-agent Built`. | `docker compose build --no-cache --progress=plain` |
+| `c4_8/compose_up.log` | `chroma` started, waited for and `Healthy` (lines 11–42) before `agent` started (line 44); the run ends `RESULT: success` and the agent exits 0. | `docker compose up --abort-on-container-exit --exit-code-from agent` |
+| `c4_8/cost_report.json` | The cost report the container wrote to the host's `docs/cost_reports/`: `success`, 23 LLM calls, 0.064 USD; both tasks approved at review 1. | as above |
+| `c4_8/run_log.jsonl` | The run log the container wrote to the host's `docs/run_logs/`. | as above |
+| `c4_8/code/binary_search_tree.py` | The BST the container wrote to the host's `workspace_coder/`. | as above |
+| `c4_8/code/check_bst.py` | One of the Coder's check scripts. | as above |
+| `c4_8/code/check_bst_search.py` | One of the Coder's check scripts. | as above |
+| `c4_8/fixture.txt` | The BST fixture of C4.7 run on that code: `FIXTURE OK`. | `python tests/e2e_fixtures.py bst workspace_coder` |
+| `c4_8/image_check.txt` | The agent runs as `uid=1000(app)` with `HOME=/home/app`; the image holds no `.env`, no cache, no run record and no key, and its environment only the Python image's variables (C4.6). | the commands in the file |

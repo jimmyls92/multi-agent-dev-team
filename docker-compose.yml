@@ -1,0 +1,44 @@
+# `docker compose up` runs the published BST task end to end (C4.8, DEC-275,
+# DEC-283). Add a `.env` with OPENROUTER_API_KEY first (see .env.example).
+# Another requirement: docker compose run --rm agent "<requirement>"
+services:
+  chroma:
+    image: chromadb/chroma:1.5.9  # the server matching the chromadb client in requirements.txt
+    volumes:
+      - chroma_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8000 && printf \"GET /api/v2/heartbeat HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q 200 <&3'"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  agent:
+    build:
+      context: .
+      args:
+        UID: ${UID:-1000}
+    depends_on:
+      chroma:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      CHROMA_HOST: chroma
+      CHROMA_PORT: "8000"
+    volumes:
+      - ./docs/cost_reports:/app/docs/cost_reports
+      - ./docs/run_logs:/app/docs/run_logs
+      - ./workspace_coder:/app/workspace_coder
+      - ./workspace_coder_history:/app/workspace_coder_history
+      - ./workspace_qa:/app/workspace_qa
+      - ./.llm_cache:/app/.llm_cache
+    healthcheck:
+      # The agent is a one-shot job: the check only proves the image and its
+      # dependencies load, with no model call.
+      test: ["CMD", "python", "-c", "import main, chromadb"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+volumes:
+  chroma_data:

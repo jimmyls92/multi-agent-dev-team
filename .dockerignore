@@ -1,0 +1,28 @@
+# Nothing secret or made by a run enters the image (C4.6, C4.8, DEC-282).
+.env
+.llm_cache
+.chroma
+.chroma-test
+docs/cost_reports
+docs/run_logs
+workspace_coder
+workspace_coder_history
+workspace_qa
+workspace_history
+
+# Not part of the running system
+.git
+.venv
+.claude
+.continue
+.pytest_cache
+**/__pycache__
+config.yaml
+docs/map
+docs/labs
+docs/floor_plan.html
+docs/course_reference.txt
+*.pdf
+lab-2-1
+Multi-agents-lab-*
+Multi-Agent-lab-*

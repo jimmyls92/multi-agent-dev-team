@@ -99,6 +99,37 @@ The loop, resilience and cache settings are read and validated when each run
 starts: an invalid value ends the run with `Settings: ...` before any model
 call (DEC-180, DEC-272).
 
+### Docker (Module 4, C4.8)
+
+With Docker and Docker Compose, from a clean clone and only `.env` added:
+
+```bash
+cp .env.example .env    # then set OPENROUTER_API_KEY
+docker compose build --no-cache
+docker compose up --abort-on-container-exit --exit-code-from agent
+```
+
+`up` starts two services. `chroma` (`chromadb/chroma:1.5.9`, the version of
+the client library) keeps the semantic memory in the `chroma_data` volume
+and has a health check on its heartbeat; `agent` waits until it is healthy
+(`depends_on: condition: service_healthy`), reads `.env` (`env_file`), talks
+to it over HTTP (`CHROMA_HOST=chroma`) and runs the BST task of the course.
+Another requirement goes after the service name:
+`docker compose run --rm agent "<requirement>"`. The exit code is the
+run's: 0 for `success`, 1 otherwise (`--exit-code-from agent`).
+
+The image is `python:3.11-slim` with the pinned dependencies and the
+embedding model downloaded at build, so a run needs no download. Its
+`ENTRYPOINT` (`docker-entrypoint.sh`) creates the folders the run writes and
+then runs the agent as the non-root `app` user; the agent and the code it
+generates never run as root (DEC-276, DEC-287). Those folders are mounted
+from the host, so the cost reports (`docs/cost_reports/`), run logs
+(`docs/run_logs/`), both workspaces and the response cache appear in the
+clone as in a local run (DEC-275). `.dockerignore` keeps `.env`, the cache,
+the records and the local Chroma data out of the image (DEC-282); the key
+reaches the container only as an environment variable at run time.
+`docker compose down -v` removes the containers and the Chroma volume.
+
 ## Running the team
 
 ```bash
@@ -687,9 +718,8 @@ llm_client.py    shared chat model (ChatOpenAI → OpenRouter)
 workspace_coder/ the Coder's working folder (git-ignored)
 workspace_qa/    the QA's tests (git-ignored)
 workspace_coder_history/  files of earlier runs (git-ignored)
+Dockerfile, docker-compose.yml, docker-entrypoint.sh, .dockerignore   the container (Module 4)
 ```
-
-`Dockerfile` and `docker-compose.yml` are placeholders until Module 4.
 
 ## Design decisions (Module 1)
 
