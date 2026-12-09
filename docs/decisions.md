@@ -5901,3 +5901,30 @@ A decision can mix bases; then each part states its own.
 - Alternatives: pin only the direct dependencies (a transitive release can
   still break a clean build).
 
+### DEC-286 Every PM task adds behaviour: packaging-only tasks are rejected
+- Date: 2026-12-09 · Area: PM Agent (Lab 4.4, T5b) · Status: accepted
+- Basis: Preferred (C2.1: at least two tasks; C3.1: the QA tests each task);
+  refines DEC-267, closes IMP-036
+- Context: the PM must make at least two tasks (DEC-081). In a live run of
+  the published BST task the small PM model filled the second one with
+  scaffolding: its only Python file was `__init__.py`, re-exporting the tree
+  of task 1. The QA found nothing to test, its drafts were rejected and the
+  run ended `partially_completed` with the tree itself correct. IMP-036 had
+  seen the same with a "define the classes" task.
+- Decision: the task prompt says every task adds behaviour its own criteria
+  check by calling it, never a task of only a package, `__init__.py`,
+  re-exports, setup, empty classes or configuration, and a small requirement
+  is split by behaviour (some methods first, the rest next). A task whose
+  non-test `.py` files are all packaging (`__init__.py`, `setup.py`) fails
+  validation, so the corrective retry fixes it (DEC-091). A task with code
+  and its `__init__.py` is valid.
+- Why: like DEC-267, the minimum of two tasks pulls the small model towards
+  a filler task; the prompt says what to do instead and the validation
+  stops what slips through, testably with a fake model.
+- Alternatives: only the prompt (no guarantee); let the QA import earlier
+  tasks' modules (IMP-038; the task still has nothing of its own to test);
+  allow one task for small requirements (C2.1 asks for at least two).
+- Limits: a task of empty classes in a real module file cannot be told by
+  its files; only the prompt covers it.
+- Code: `agents/pm_agent.py` — `TASKS_SYSTEM_PROMPT`, `SCAFFOLDING_FILES`,
+  `_is_scaffolding_file`, `TaskDraft._has_python_file`

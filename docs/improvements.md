@@ -541,7 +541,7 @@ each idea has a stable ID (`IMP-NNN`, never reused).
   already there, so it is a chart and a screenshot, no code (DEC-265).
 
 ### IMP-036 The PM's tasks each deliver behaviour the QA can test
-- Status: idea
+- Status: done (Lab 4.4 T5b, DEC-286: prompt rule and packaging-only tasks rejected)
 - Area: PM Agent (Lab 4.3, T6 live runs)
 - Why: with `openai/gpt-5.4-mini` as the PM (DEC-266), one live run split the
   linked list into "Define linked list and node classes" (no behaviour),
@@ -567,3 +567,16 @@ each idea has a stable ID (`IMP-NNN`, never reused).
 - Notes: a small executor service fed through a shared volume, or `docker
   run --network none` per execution.
 
+### IMP-038 The QA's tests may import modules written by earlier tasks
+- Status: idea
+- Area: QA Agent (Lab 4.4, T5 live runs)
+- Why: a draft may import only the task's own files or installed packages
+  (DEC-152). In a live BST run, the tests of a task that edited
+  `__init__.py` could not import `binary_search_tree.py` of task 1, so every
+  draft was rejected. DEC-286 removes packaging-only tasks, but a task that
+  builds on an earlier module can still need it in its tests.
+- Rubric: C3.1 (the QA writes and runs real tests); today such a task can
+  close as "the QA could not review it".
+- Notes: add the accumulated code's modules to `_import_context`, and decide
+  who owns a failure inside an earlier task's file (DEC-152 blames the file
+  where it happens, which fits).

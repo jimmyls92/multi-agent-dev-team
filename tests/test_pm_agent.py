@@ -264,6 +264,33 @@ def test_ac_4_3_20_code_and_its_tests_accepted():
     assert state.tasks[1].files == ["app.py", "test_app.py"]
 
 
+@pytest.mark.parametrize("scaffolding", [
+    ["bst/__init__.py"], ["__init__.py", "setup.py"], ["pkg/__init__.py", "README.md"],
+    ["__init__.py", "test_app.py"],
+])
+def test_ac_4_4_28_scaffolding_task_retried(scaffolding):
+    packaging = {**_draft(2, ["REQ-2", "REQ-3"]), "files": scaffolding}
+    first = _tasks_reply([_draft(1, ["REQ-1"]), packaging], "tasks_1")
+    model = ScriptedChatModel([_spec_reply(), first, _valid_tasks("tasks_2")])
+
+    state = _run(model)
+
+    assert len(model.calls) == 3
+    assert "behaviour" in _text(model.calls[2][-1:])
+    assert state.error == ""
+    assert [t.files for t in state.tasks] == [["app.py"], ["app.py"]]
+
+
+def test_ac_4_4_28_code_with_its_package_accepted():
+    both = {**_draft(2, ["REQ-2", "REQ-3"]), "files": ["bst/tree.py", "bst/__init__.py"]}
+    model = ScriptedChatModel([_spec_reply(), _tasks_reply([_draft(1, ["REQ-1"]), both])])
+
+    state = _run(model)
+
+    assert len(model.calls) == 2
+    assert state.tasks[1].files == ["bst/tree.py", "bst/__init__.py"]
+
+
 def _eleven_tasks() -> AIMessage:
     """Returns a scripted list of 11 tasks where only the last one covers REQ-3.
 

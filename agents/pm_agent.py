@@ -72,6 +72,11 @@ specification you receive into coding tasks for a coding agent.
 - Never create tests: a separate QA agent writes and runs pytest tests for every task.
   No task writes test files, test helpers or a tests/ folder, and no task is about
   testing; files lists only the project's own code.
+- Every task adds behaviour that its own acceptance criteria check by calling it: never a
+  task that only creates a package, an __init__.py, re-exports, setup, empty classes or
+  configuration. Put such files in the task that writes the code they belong to. When
+  the requirement is small, split it by behaviour, for example some methods in the first
+  task and the rest in the next.
 
 {PYTHON_ENVIRONMENT}"""
 
@@ -89,6 +94,22 @@ class SpecDraft(BaseModel):
     description: NonEmptyStr
     details: NonEmptyStr
     acceptance_criteria: list[NonEmptyStr] = Field(min_length=1)
+
+
+SCAFFOLDING_FILES = ("__init__.py", "setup.py")
+"""Python files with no behaviour of their own: packaging and re-exports (DEC-286)."""
+
+
+def _is_scaffolding_file(path: str) -> bool:
+    """Returns whether a file is packaging with no behaviour of its own (DEC-286).
+
+    Args:
+        path: Relative path of a file.
+
+    Returns:
+        True for ``__init__.py`` and ``setup.py`` in any folder.
+    """
+    return PurePosixPath(path.replace("\\", "/")).name in SCAFFOLDING_FILES
 
 
 def _is_test_file(path: str) -> bool:
@@ -126,7 +147,7 @@ class TaskDraft(BaseModel):
     @field_validator("files")
     @classmethod
     def _has_python_file(cls, files: list[str]) -> list[str]:
-        """Returns the files if at least one is a Python file that is not a test (DEC-117, DEC-267).
+        """Returns the files if one is a Python file with behaviour (DEC-117, DEC-267, DEC-286).
 
         Args:
             files: The task's files.
@@ -135,8 +156,9 @@ class TaskDraft(BaseModel):
             The same files.
 
         Raises:
-            ValueError: If no file ends in ``.py``, or every ``.py`` file is
-                a test file.
+            ValueError: If no file ends in ``.py``, every ``.py`` file is a
+                test file, or every other ``.py`` file is packaging
+                (``__init__.py``, ``setup.py``).
         """
         # DEC-117: only a task with code to run can end done; others fail the demo.
         if not any(f.endswith(".py") for f in files):
@@ -145,11 +167,19 @@ class TaskDraft(BaseModel):
                 "Python code; put dependency or documentation files in a coding task"
             )
         # DEC-267: the QA writes the tests; a tests-only task leaves it nothing to test.
-        if all(_is_test_file(f) for f in files if f.endswith(".py")):
+        code = [f for f in files if f.endswith(".py") and not _is_test_file(f)]
+        if not code:
             raise ValueError(
                 f"files {files} are only test files: a separate QA agent writes and runs "
                 "the tests of every task, so no task writes tests or test helpers; list "
                 "only the project's own code"
+            )
+        # DEC-286: a packaging-only task has no behaviour for the QA to test.
+        if all(_is_scaffolding_file(f) for f in code):
+            raise ValueError(
+                f"files {files} are only packaging ({', '.join(SCAFFOLDING_FILES)}): every "
+                "task must add behaviour its criteria check; put package and re-export "
+                "files in the task that writes the code they belong to"
             )
         return files
 
