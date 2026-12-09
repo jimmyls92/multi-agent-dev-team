@@ -4171,14 +4171,14 @@ A decision can mix bases; then each part states its own.
   `main.py` show the A2A loop and the self-reflection with the real
   models; their output is the evidence the README points to.
 - Decision: the INFO logs of those runs are saved as text files in
-  `docs/evidence/lab_3_3/` and linked from the README. Before each commit
+  `docs/evidence/` and linked from the README. Before each commit
   they are checked: no key or secret appears, and absolute paths of the
   local machine are replaced by paths relative to the repo.
 - Why: the evaluator can read real runs at the delivered SHA; an excerpt
   pasted in the README alone is weaker evidence.
 - Alternatives: only excerpts in the README (lighter repo, weaker
   evidence); keep the logs out of git (nothing to check at the SHA).
-- Code: `docs/evidence/lab_3_3/` (logs and their index)
+- Code: `docs/evidence/` (logs and their index)
 
 ### DEC-200 The self-evaluation fills one required field per item and uses a larger model
 - Date: 2026-11-21 · Area: Coder self-reflection (Lab 3.3) · Status: accepted; the larger model superseded by DEC-268
@@ -5633,7 +5633,7 @@ A decision can mix bases; then each part states its own.
   AC-3.3-41 passed 5 of 5 (the `reverse` bug critiqued as High every time,
   v1 sent with no High or Medium), and the linked-list demo ended `success`
   with every evaluation valid; no "critique unavailable" in any run
-  (`docs/evidence/lab_4_3/evaluation_model.md`). The small model of DEC-200
+  (`docs/evidence/c4_5/evaluation_model.md`). The small model of DEC-200
   (`gpt-4.1-mini`) failed about 1 call in 6.
 - Decision: `DEFAULT_EVALUATION_MODEL` and `.env.example` use
   `openai/gpt-5.4-mini`; `EVALUATION_MODEL` still overrides it.
@@ -5741,7 +5741,7 @@ A decision can mix bases; then each part states its own.
   real model (`--run-llm`), then runs our own fixture tests against the
   files the Coder wrote, not against the QA's tests. The BST is the one
   that cannot be missing. Each run's log, generated code and fixture result
-  are kept in `docs/evidence/lab_4_4/`, which is versioned.
+  are kept in `docs/evidence/c4_7/`, which is versioned (DEC-279).
 - Why: only a real run proves the team generates working code; fixed
   fixtures, not the QA's own tests, decide whether it meets the task.
 - Alternatives: fake models that return a ready BST (cheap and stable, but

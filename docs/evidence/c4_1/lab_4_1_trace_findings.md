@@ -1,4 +1,4 @@
-# Lab 4.1 — trace findings (AC-4.1-23)
+# C4.1 — trace findings (AC-4.1-23)
 
 Run `a79022a5-5f98-4ef4-b1c2-93c8741c5b85`, project `multi-agent-dev-team`,
 task "binary search tree with insert, search and in-order traversal",

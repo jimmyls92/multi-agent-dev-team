@@ -320,9 +320,20 @@ Tests in `tests/test_coder_limits.py`, with `ScriptedChatModel`.
 Each task covers at least one AC, is reviewable in ~15 minutes and ends in one commit.
 Task status: todo | map | in progress | review | done
 
-### T1 — Evidence by criterion, handouts out of git · todo
+### T1 — Evidence by criterion, handouts out of git · done
 
 - **Covers:** AC-4.4-1, AC-4.4-2, AC-4.4-3
+- **Map** (approved 2026-12-09):
+  - Files: `docs/evidence/lab_*/` moved to `docs/evidence/c<x>_<y>/`;
+    `docs/evidence/README.md` (new, absorbs `lab_3_3/README.md`);
+    `tests/test_docs.py` (new); paths in `README.md`, the specs,
+    `docs/decisions.md` and `CLAUDE.md`; `.gitignore` (modified)
+  - `docs/labs/` removed from the index (`git rm --cached`), kept on disk
+- **Run it yourself:** `pytest -q tests/test_docs.py`; `git ls-files docs/labs`
+- **Review notes:** the README path check skips placeholders (`<...>`, `*`,
+  `…`) and the folders runs create (`docs/run_logs`, `docs/cost_reports`).
+  The old specs still name their lab handout as a source: history, not a
+  link to follow.
 
 ### T2 — Memory and tools tests · todo
 

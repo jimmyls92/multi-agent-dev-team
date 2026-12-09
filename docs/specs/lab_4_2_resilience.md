@@ -500,7 +500,7 @@ Tests in `tests/test_circuit_breaker.py`.
   call fails after 3 retries, the run prints `RESULT: error` with the class
   and reason and exits non-zero without a traceback, and the cost report and
   the run log are written. The output is saved in
-  `docs/evidence/lab_4_2/unreachable_provider.md`
+  `docs/evidence/c4_2/unreachable_provider.md`
 
 ## Tasks
 
@@ -643,11 +643,11 @@ Task status: todo | map | in progress | review | done
 
 - **Covers:** AC-4.2-37
 - **Map** (approved by Claude on the user's delegation, 2026-12-08): the
-  evidence in `docs/evidence/lab_4_2/` (the folder per lab, as in Lab 4.1;
+  evidence in `docs/evidence/c4_2/` (the folder per lab, as in Lab 4.1;
   the AC's path is changed to match), the README section "Retries, circuit
   breaker and degradation", the resilience variables in Setup, the
   resilience row of the tests table, the map's verticals V6 and V8.
-- **Run:** the AC's command; `docs/evidence/lab_4_2/unreachable_provider.md`
+- **Run:** the AC's command; `docs/evidence/c4_2/unreachable_provider.md`
   explains the run and links its raw output
   (`main_unreachable_provider.log`), run log and cost report.
 - **Review notes:** with every connection refused, the PM's first call stops

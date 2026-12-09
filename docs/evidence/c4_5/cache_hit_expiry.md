@@ -1,4 +1,4 @@
-# Lab 4.3 — response cache hit and expiry on real runs (AC-4.3-18)
+# C4.5 — response cache hit and expiry on real runs (AC-4.3-18)
 
 2026-12-09. The same requirement three times, with an empty cache folder:
 

@@ -1,4 +1,4 @@
-# Lab 4.3 — the self-evaluation with the small model (AC-4.3-10)
+# C4.5 — the self-evaluation with the small model (AC-4.3-10)
 
 2026-12-09. DEC-256 asked to measure the Coder's self-evaluation with a small
 model before claiming C4.5. Every command ran with

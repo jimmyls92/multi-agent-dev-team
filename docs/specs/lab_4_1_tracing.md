@@ -37,7 +37,7 @@ their own specs.
 | No cost report | C4.4: JSON in `docs/cost_reports/` after every run, totals consistent | `docs/cost_reports/<run_id>.json` written at the end of every run (DEC-212) |
 | No structured logs | C4.1: structured logs let an assessor follow the run | JSON line per node invocation in `docs/run_logs/<run_id>.jsonl` (DEC-210) |
 | Mocked tests of the helpers and of calls to the originals; live tests with `--run-llm` | Tests must check behavior | Tests read the real run tree and the real recorder through an in-memory tracer and fake models; one live check |
-| `TRACE_FINDINGS` dict in `tracing.py` | — | Findings go in `docs/evidence/lab_4_1_trace_findings.md` (slowest span, highest-token span) |
+| `TRACE_FINDINGS` dict in `tracing.py` | — | Findings go in `docs/evidence/c4_1/lab_4_1_trace_findings.md` (slowest span, highest-token span) |
 | `make_span_metadata` returns a dict; `token_log` entries are dicts | Typed data; tests must check the real shape | `UsageRecord`, the log line (`node`, `task_closed`, `run_finished`) and `CostReport` are Pydantic models, read back with their model in the tests (DEC-214) |
 | No notion of a task: spans are only `pm_node` and `coder_node` | Our loop runs `coder → reflect → qa` many times per task and closes tasks inside the QA node (no node for the end of a task) | `task_id` and `review_n` on every agent span and log line; the QA span that closes a task carries `task_status`; `task_closed` and `run_finished` are log events, not spans; the report has a per-task breakdown (DEC-213) |
 | Helpers `configure_tracing`, `make_span_metadata`, `new_run_id` | — | `make_span_metadata` and `new_run_id` kept in `orchestration/tracing.py`; `configure_tracing` becomes `tracing_status`, which says why tracing is off (the environment is not touched) |
@@ -428,7 +428,7 @@ Tests in `tests/test_telemetry_tolerance.py`; the live check
 - **When** the run ends
 - **Then** LangSmith holds one root trace for the `run_id`, every agent span
   has the four fields, the sum of their `token_count` equals the cost
-  report's total tokens, and `docs/evidence/lab_4_1_trace_findings.md`
+  report's total tokens, and `docs/evidence/c4_1/lab_4_1_trace_findings.md`
   names the slowest span and the highest-token span
 
 ## Open technical points
@@ -497,7 +497,7 @@ one commit. Task status: todo | map | in progress | review | done
 
 - **Covers:** AC-4.1-22, AC-4.1-23
 - **Map:** approved 2026-12-06.
-- **Evidence:** `docs/evidence/lab_4_1/` (run `a79022a5-5f98-4ef4-b1c2-93c8741c5b85`); the dashboard screenshot and link are optional (the rubric accepts an exported trace) and are left for later.
+- **Evidence:** `docs/evidence/c4_1/` (run `a79022a5-5f98-4ef4-b1c2-93c8741c5b85`); the dashboard screenshot and link are optional (the rubric accepts an exported trace) and are left for later.
 
 ## Independent review
 

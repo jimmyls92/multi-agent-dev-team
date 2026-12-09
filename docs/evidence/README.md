@@ -1,0 +1,87 @@
+# Evidence by criterion
+
+Real runs with the configured models (OpenRouter), kept as evidence of the
+rubric criteria. Each folder is named after the criterion it proves
+(`c4_2/` is C4.2); a file that also proves another criterion is listed there
+too. Local paths are replaced by `<repo>`, `<venv>` and `<tmp>`; no key or
+secret appears (DEC-199). `tests/test_docs.py` checks that this index and the
+folders agree (DEC-279).
+
+How to read the logs: every A2A message is one line
+`A2A <sender> -> <receiver> intent=<intent> task=<task> review=<n> correlation_id=<id>`;
+the self-reflection logs `critique vN`, `vN: <High>, <Medium>, <Low>` and
+`sent vN`; the QA logs its pytest result and its verdict.
+
+## C3.1 — The QA writes and runs real tests
+
+| File | What it shows | Reproduce |
+|---|---|---|
+| `c3_1/ac_3_2_27_qa_agent.log` | The QA reads a linked list through MCP, writes pytest tests, runs them in a subprocess and reports the result. | `python -m agents.qa_agent` |
+
+## C3.2 — The QA's feedback drives the Coder's revisions
+
+| File | What it shows | Reproduce |
+|---|---|---|
+| `c3_2/main_linked_list_demo_5_reviews.log` | The QA sent task_2 back four times (`fix_instruction`) and approved it at review 5, the last allowed. It ran before DEC-200, which changed only the self-evaluation's schema, retries and model. Also C3.3: the loop stops at its limit. | `python main.py "<linked-list requirement>"` (one such run) |
+
+## C3.4 — Self-reflection before the QA
+
+| File | What it shows | Reproduce |
+|---|---|---|
+| `c3_4/ac_3_3_41_planted_bug.log` | A `reverse` that loses nodes is critiqued as a High bug, one improvement pass runs, v1 has no High or Medium bug and is sent (`critique v0`, `v0:`, `v1:`, `sent v1`). | `pytest --run-llm -k 41 tests/test_reflection.py` |
+
+Also `c3_6/main_linked_list_demo.log` (an improvement pass on Low bugs,
+DEC-201) and `c4_5/ac_3_3_41_mini.log` (the same test with the small model).
+
+## C3.5 — Protocol: A2A in the Coder ↔ QA loop, MCP for file access
+
+| File | What it shows | Reproduce |
+|---|---|---|
+| `c3_5/ac_3_3_40_linked_list_demo.log` | The whole team on the linked-list requirement ends `success`; each task's `review_request` and `approved` share a `correlation_id`. | `pytest --run-llm -k 40 tests/test_integration_loop.py` |
+| `c3_5/ac_3_1_17_mcp_client.log` | The MCP client lists and reads the Coder's workspace through the MCP server. | `python -m tools.mcp_client linked_list.py` |
+
+## C3.6 — The team on the published linked-list task
+
+| File | What it shows | Reproduce |
+|---|---|---|
+| `c3_6/main_linked_list_demo.log` | The requirement from the command line: task_1's v0 has two Low bugs, one improvement pass runs and `sent v1` goes to the QA, which approves it; task_2 is sent unchanged. Ends `RESULT: success`. | `python main.py "<linked-list requirement>"` |
+
+## C4.1 — One root trace per run with a span per agent
+
+| File | What it shows | Reproduce |
+|---|---|---|
+| `c4_1/trace_a79022a5-5f98-4ef4-b1c2-93c8741c5b85.json` | The LangSmith trace of a BST run exported: one root, a child span per PM, Coder, Reflect and QA execution with `agent_name`, `token_count`, `tool_calls` and `duration_ms`. | A run with `LANGSMITH_TRACING=true` |
+| `c4_1/lab_4_1_trace_findings.md` | What the trace shows, span by span. | — |
+
+## C4.2 — Retries with exponential backoff and jitter
+
+| File | What it shows | Reproduce |
+|---|---|---|
+| `c4_2/unreachable_provider.md` | A run with the provider pointed where nothing listens: three retries with growing jittered waits, then a structured error and `RESULT: error` without a traceback. Also C4.3: the breaker counts the failed call. | `OPENROUTER_BASE_URL=http://127.0.0.1:9 CACHE_TTL=0 python main.py "<requirement>"` |
+| `c4_2/main_unreachable_provider.log` | Everything that command printed, with its exit code. | as above |
+| `c4_2/run_log_3e179ccf-8dcf-49ca-8aa5-a5a6f475c7fa.jsonl` | The run log: `retries: 3`, `error_class: transient`, `degradation: stop_run`. | as above |
+| `c4_2/cost_report_3e179ccf-8dcf-49ca-8aa5-a5a6f475c7fa.json` | The cost report of the failed run: written, 0 tokens, `result: error`. | as above |
+
+## C4.4 — Tokens and cost per agent after each call
+
+| File | What it shows | Reproduce |
+|---|---|---|
+| `c4_4/cost_report_a79022a5-5f98-4ef4-b1c2-93c8741c5b85.json` | The cost report of the traced BST run: every LLM call with its agent, tokens and USD, totals per agent, per task and for the run that add up. | Any run; written to `docs/cost_reports/` |
+
+Also the cost reports in `c4_2/` and `c4_5/`.
+
+## C4.5 — Response cache with a TTL and role-to-model allocation
+
+| File | What it shows | Reproduce |
+|---|---|---|
+| `c4_5/cache_hit_expiry.md` | The same requirement three times: run 2 gets both PM calls from the cache at no cost; run 3, with `CACHE_TTL=1`, gets none. | The commands in the file |
+| `c4_5/cost_report_cache_run_1_10e8d8bb-4733-4275-a2a6-eedb60bcf0f2.json` | Run 1's cost report (fills the cache). | as above |
+| `c4_5/cost_report_cache_run_2_0c59ead6-1b7f-4979-9bea-ca08e2e5629a.json` | Run 2's cost report: the PM with 2 `response_cache_hits` and 0 USD. | as above |
+| `c4_5/cost_report_cache_run_3_895882d4-6c0c-42b0-b0fc-810900a8249d.json` | Run 3's cost report: no hits after expiry. | as above |
+| `c4_5/run_log_cache_run_1_10e8d8bb-4733-4275-a2a6-eedb60bcf0f2.jsonl` | Run 1's run log. | as above |
+| `c4_5/run_log_cache_run_2_0c59ead6-1b7f-4979-9bea-ca08e2e5629a.jsonl` | Run 2's run log. | as above |
+| `c4_5/run_log_cache_run_3_895882d4-6c0c-42b0-b0fc-810900a8249d.jsonl` | Run 3's run log. | as above |
+| `c4_5/evaluation_model.md` | The Coder's self-evaluation measured with the small model before it became the default (DEC-268). | The commands in the file |
+| `c4_5/ac_3_3_41_mini.log` | The planted-bug test five times with the small evaluation model: 5 of 5 passed. | `EVALUATION_MODEL=openai/gpt-5.4-mini pytest --run-llm -k 41 tests/test_reflection.py` |
+| `c4_5/demo_linked_list.log` | The linked-list demo with the small evaluation model: `RESULT: success`. | `python main.py "<linked-list requirement>"` |
+| `c4_5/cost_report_demo_a9aab32f-19a4-4416-a442-5dc21630f172.json` | That demo's cost report. | as above |

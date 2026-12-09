@@ -704,7 +704,7 @@ Task status: todo | map | in progress | review | done
 - **Covers:** AC-3.3-40, AC-3.3-41
 - The `--run-llm` runs and the manual demo, with their logs kept for the
   README.
-- **Review notes:** logs in `docs/evidence/lab_3_3/` (DEC-199). The live
+- **Review notes:** logs in `docs/evidence/` (DEC-199). The live
   runs found the evaluation unreliable with the small model; fixed by
   DEC-200 (one field per item, `EVALUATION_MODEL`), measured
   with AC-3.3-41 after each step. AC-3.3-41 compares the last line of its
@@ -751,7 +751,7 @@ delivery, with Lab 3.1's T4.
 
 - **Review notes:** finding 8. The tests of AC-3.3-17..20 live in
   `tests/test_coder_passes.py`. Manual evidence of AC-3.1-17
-  (`docs/evidence/lab_3_1/`) and AC-3.2-27 (`docs/evidence/lab_3_2/`),
+  (`docs/evidence/c3_5/`) and AC-3.2-27 (`docs/evidence/c3_1/`),
   run on 2026-11-23. `EVALUATION_MODEL` defaulting to a large model is
   IMP-024 (Module 4, C4.5). The live linked-list demo was re-captured
   after R1..R4: task_1 sends v1 after one improvement pass on two Low

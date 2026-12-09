@@ -1,4 +1,4 @@
-# Lab 4.2 — a real run with an unreachable provider (AC-4.2-37)
+# C4.2, C4.3 — a real run with an unreachable provider (AC-4.2-37)
 
 Run `3e179ccf-8dcf-49ca-8aa5-a5a6f475c7fa`, 2026-12-08, the real models of
 `.env` with the provider's address pointed where nothing listens:

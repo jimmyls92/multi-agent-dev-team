@@ -156,7 +156,7 @@ Tests in `tests/test_llm_cache.py`.
   the linked-list demo, both with `EVALUATION_MODEL=openai/gpt-5.4-mini`
 - **Given** a real key
 - **When** both runs finish
-- **Then** the result is recorded in `docs/evidence/lab_4_3/evaluation_model.md`.
+- **Then** the result is recorded in `docs/evidence/c4_5/evaluation_model.md`.
   If both pass, the default `EVALUATION_MODEL` becomes the small model and
   DEC-200 is superseded; if either fails, the default stays and the README
   explains the critic call with this evidence
@@ -253,7 +253,7 @@ Moved to the backlog as IMP-035 (DEC-265): no criterion asks for it.
 - **When** the three runs finish
 - **Then** the second run's cost report has `response_cache_hits` > 0 for the
   PM and the PM's cost is 0; the third has no hits; logs and reports go to
-  `docs/evidence/lab_4_3/`. The total cost is not compared: the Coder's
+  `docs/evidence/c4_5/`. The total cost is not compared: the Coder's
   prompts carry Chroma memories that change between runs, so its calls
   differ and miss the cache
 

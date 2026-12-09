@@ -251,7 +251,7 @@ the network.
 - **Origin:** lab
 - **Verify:** manual — `python -m tools.mcp_client pkg/util.py`; run on
   2026-11-23 with `linked_list.py` and a missing path:
-  `docs/evidence/lab_3_1/ac_3_1_17_mcp_client.log`
+  `docs/evidence/c3_5/ac_3_1_17_mcp_client.log`
 - **Given** a workspace with a file (for example, one left by
   `python main.py`)
 - **When** the user runs the demo

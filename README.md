@@ -56,14 +56,14 @@ in the course guide. Each LLM call has its own timeout, `LLM_TIMEOUT`
 | Coder (ReACT passes) | `LLM_MODEL` | `openai/gpt-5.4-mini` | Many calls per task: small and fast (DEC-086) |
 | QA (test drafts, fixes) | `QA_MODEL` | `anthropic/claude-haiku-5.5` | Small and fast; executed tests decide, not the model (DEC-150) |
 | PM | `PM_MODEL` | `openai/gpt-5.4` | 2-4 calls per run that plan the whole project: a larger model (DEC-086, DEC-270); see the note below |
-| Coder's self-evaluation | `EVALUATION_MODEL` | `openai/gpt-5.4-mini` | 1-2 calls per review; measured on the planted bug (5 of 5) and the linked-list demo before it replaced `openai/gpt-5.4` (DEC-268, `docs/evidence/lab_4_3/evaluation_model.md`) |
+| Coder's self-evaluation | `EVALUATION_MODEL` | `openai/gpt-5.4-mini` | 1-2 calls per review; measured on the planted bug (5 of 5) and the linked-list demo before it replaced `openai/gpt-5.4` (DEC-268, `docs/evidence/c4_5/evaluation_model.md`) |
 
 **Note on the PM's model (C4.5).** The PM gets the larger model and the
 Coder and the QA the smaller ones; a test checks it against the prices in
 `docs/rates.json` (AC-4.3-9). An OpenRouter account whose guardrail lets
 only small models through (the larger ones answer 404 "Model blocked by
 guardrail") sets `PM_MODEL=openai/gpt-5.4-mini` in its own `.env`; the
-project's evidence in `docs/evidence/lab_4_3/` was recorded that way
+project's evidence in `docs/evidence/c4_5/` was recorded that way
 (DEC-270).
 
 ## Setup
@@ -224,7 +224,7 @@ agent's loop; the SDK's own retries are off (`max_retries=0`, DEC-234).
   log line, and `error_class` and `verification` to `task_closed`.
 
 A real run against an address where nothing listens is in
-`docs/evidence/lab_4_2/unreachable_provider.md` (AC-4.2-37).
+`docs/evidence/c4_2/unreachable_provider.md` (AC-4.2-37).
 
 **Forcing a failure: turn the response cache off.** A requirement already run
 within the TTL gets the PM's answers from the cache, so a forced outage (a
@@ -284,7 +284,7 @@ What hits in practice: the PM's calls repeat exactly for the same
 requirement, so a second run within the TTL gets them from the cache, at no
 cost. The Coder's prompts carry the memories retrieved from Chroma, which
 change from run to run, so its calls rarely hit. In
-`docs/evidence/lab_4_3/cache_hit_expiry.md` the second of three runs of the
+`docs/evidence/c4_5/cache_hit_expiry.md` the second of three runs of the
 same requirement got both PM calls from the cache, and the third, with
 `CACHE_TTL=1`, none.
 
@@ -451,7 +451,7 @@ not what the QA's tests check (DEC-182). The log shows every step
 drives a revision and the revised artifact is the one sent: the
 planted-bug test AC-3.3-41 (`tests/test_reflection.py`, a `reverse` that
 loses nodes is found as High, fixed in v1 and v1 is sent) and its log in
-[`docs/evidence/lab_3_3/`](docs/evidence/lab_3_3/). If the evaluation gives
+[`docs/evidence/c3_4/`](docs/evidence/c3_4/). If the evaluation gives
 no valid output in two calls, the version goes to the QA as it is and the
 log says so (DEC-171).
 
@@ -649,8 +649,9 @@ AC-3.3-30 of `docs/specs/lab_3_3_a2a_loop.md`).
 The mocked tests use scripted fake chat models (`tests/fakes.py`), so they
 check the agents' and the graph's behavior without an API key.
 
-**Live evidence** of Module 3 (INFO logs of real runs) is in
-[`docs/evidence/lab_3_3/`](docs/evidence/lab_3_3/) (DEC-199): the planted-bug
+**Live evidence** (logs and reports of real runs) is filed by criterion in
+[`docs/evidence/`](docs/evidence/README.md), whose index says what each file
+shows and how to reproduce it (DEC-199, DEC-279). For Module 3: the planted-bug
 self-reflection, the linked-list demo from pytest and from `main.py`
 (`RESULT: success`), and a run where the QA sent a task back four times
 and approved it at review 5, the last allowed.
@@ -668,8 +669,8 @@ orchestration/   graph.py (team graph and run()), state.py (shared state), a2a.p
                  qa_report.py (QA issues and report), settings.py (loop settings),
                  workspace.py (archive)
 tests/           pytest tests, fakes, the API request fixture (api_fixture.py)
-docs/            decisions.md, improvements.md, specs/ (one per lab), labs/, evidence/,
-                 course_reference.txt
+docs/            decisions.md, improvements.md, specs/ (one per lab), evidence/ (by
+                 criterion), rates.json
 memory.py        two-tier memory
 llm_client.py    shared chat model (ChatOpenAI → OpenRouter)
 workspace_coder/ the Coder's working folder (git-ignored)
@@ -872,7 +873,7 @@ Specs: [`docs/specs/lab_3_1_mcp_server.md`](docs/specs/lab_3_1_mcp_server.md),
   against a rubric, improves it on High/Medium bugs and sends the best —
   DEC-172, DEC-177, DEC-182, DEC-183, DEC-196
 - A version with only Low bugs is sent unchanged; the critique-driven
-  revision is shown by AC-3.3-41 and `docs/evidence/lab_3_3/` — DEC-182
+  revision is shown by AC-3.3-41 and `docs/evidence/c3_4/` — DEC-182
 - The evaluation uses the small model, measured on the planted bug, and no
   memory — DEC-173, DEC-256, DEC-268
 

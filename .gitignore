@@ -20,6 +20,8 @@ workspace_coder_history/
 workspace_qa/
 workspace_history/
 
+# Course lab handouts: used for development only, not part of the product (DEC-279)
+docs/labs/
 # Outputs of each run (Lab 4.1); the evidence of a run is copied to docs/evidence/
 docs/cost_reports/
 docs/run_logs/
