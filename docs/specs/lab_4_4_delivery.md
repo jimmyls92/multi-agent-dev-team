@@ -374,9 +374,23 @@ Task status: todo | map | in progress | review | done
   on the same limit. With this LangChain version the order of the call-limit
   middleware does not change either test.
 
-### T4 — Pinned dependencies · todo
+### T4 — Pinned dependencies · done
 
 - **Covers:** AC-4.4-17
+- **Map** (approved 2026-12-09):
+  - Files: `requirements.txt` (modified, `==` and `-c constraints.txt`);
+    `constraints.txt` (new, `uv pip freeze` of the WSL venv, Python 3.11 on
+    Linux like the image); `tests/test_requirements.py` (new); `README.md`
+    (modified, one paragraph in Setup)
+  - The test compares every installed package with its pin; a constraint
+    whose package is not installed (another platform) is skipped.
+- **Run it yourself:** `pytest -q tests/test_requirements.py`;
+  `uv pip install --dry-run -r requirements.txt` → "Would make no changes"
+- **Review notes:** a clean resolve against PyPI
+  (`uv pip compile requirements.txt --python-version 3.11`) gives the same
+  126 pins without conflicts. The freeze can hold a package installed by
+  hand that the code imports without declaring it; this test cannot see
+  that, the clean Docker build of T6 does.
 
 ### T5 — End-to-end fixtures and tests · todo
 

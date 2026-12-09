@@ -77,6 +77,14 @@ source .venv/bin/activate
 cp .env.example .env    # then set OPENROUTER_API_KEY
 ```
 
+The versions are pinned: `requirements.txt` lists the direct dependencies
+with `==`, and its `-c constraints.txt` fixes every other package to the
+version of the environment where the full suite passes, so a clean install
+gets the tested system (DEC-277, DEC-284). `tests/test_requirements.py`
+checks that the installed versions are the pinned ones. After changing a
+dependency, regenerate `constraints.txt` with `uv pip freeze` (keeping its
+header comments) and run the suite.
+
 Credentials only come from environment variables (`.env`, never committed).
 Every setting in `.env.example` is documented there: the models and the LLM
 timeout, log level, memory (window size, memories per call, Chroma
