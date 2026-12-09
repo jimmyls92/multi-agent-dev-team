@@ -525,3 +525,31 @@ each idea has a stable ID (`IMP-NNN`, never reused).
 - Rubric: C4.3; no risk while calls are sequential, as they are today.
 - Notes: add a `threading.Lock` around the state changes if calls ever run in
   parallel.
+
+## Observability and cost (Module 4)
+
+### IMP-035 A Monitoring chart of spend per agent
+- Status: idea
+- Area: Observability (Lab 4.3, was AC-4.3-17)
+- Why: every LLM run carries `agent_name` and `step` in its metadata
+  (DEC-263), so a LangSmith Monitoring chart grouped by `agent_name` could
+  show tokens and cost per agent over many runs.
+- Rubric: none asks for it. C4.1 needs the trace and the platform's
+  dashboard, already shown in Lab 4.1; C4.4 needs the cost report. The spend
+  summaries on the root span, the run log and the report stay (DEC-230).
+- Notes: needs the user's LangSmith account in the UI; the run metadata is
+  already there, so it is a chart and a screenshot, no code (DEC-265).
+
+### IMP-036 The PM's tasks each deliver behaviour the QA can test
+- Status: idea
+- Area: PM Agent (Lab 4.3, T6 live runs)
+- Why: with `openai/gpt-5.4-mini` as the PM (DEC-266), one live run split the
+  linked list into "Define linked list and node classes" (no behaviour),
+  then insert/search, then delete/reverse. The QA rejected the first task's
+  draft (`no_task_code`) and closed it as "the QA could not review it",
+  although the later tasks completed the module.
+- Rubric: C2.1 and C3.1; today a scaffolding task can fail a run that is
+  otherwise correct.
+- Notes: tell the PM that each task must add behaviour checkable by its own
+  criteria (no classes-only or setup-only task), or merge such a task into
+  the next one; a larger PM model (DEC-266) may make it unnecessary.

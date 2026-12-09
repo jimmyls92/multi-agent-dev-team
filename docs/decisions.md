@@ -4894,7 +4894,7 @@ A decision can mix bases; then each part states its own.
 - Alternatives: only the cost report (not in LangSmith); only root metadata
   (not in Monitoring).
 - Code: the agent and step on every LLM run and the spend summaries, see
-  DEC-263 (Lab 4.3, T5); the Monitoring evidence is pending (T6)
+  DEC-263 (Lab 4.3, T5); the Monitoring chart moved to IMP-035 (DEC-265)
 
 ### DEC-231 A Coder pass that fails after writing files goes to the QA, without Reflect
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -5559,6 +5559,21 @@ A decision can mix bases; then each part states its own.
 - Alternatives: let a hit count as a success (a probe that never probed).
 - Code: `orchestration/error_handling.py::_Attempts.succeeded`,
   `call_resilient`; `orchestration/llm_cache.py::count_hits`
+
+### DEC-265 The Monitoring chart by agent leaves Lab 4.3 for the backlog
+- Date: 2026-12-09 · Area: Observability (Lab 4.3, T6) · Status: accepted
+- Basis: Preferred; narrows DEC-230 point (3)
+- Context: AC-4.3-17 asked for a LangSmith Monitoring chart grouped by
+  `agent_name`, with a screenshot as evidence. It needs the UI and the
+  user's account, and no criterion asks for it.
+- Decision: AC-4.3-17 is dropped from the spec and becomes IMP-035. The
+  agent and step on every LLM run (DEC-263) and the spend summaries on the
+  root span, the run log and the cost report stay.
+- Why: the user's call: no criterion asks for it, and the evidence of C4.1
+  and C4.4 is already there.
+- Alternatives: keep the AC and take the screenshot.
+- Code: none (IMP-035)
+
 ### DEC-266 The PM defaults to the small model `openai/gpt-5.4-mini`
 - Date: 2026-12-09 · Area: Cost and models (Lab 4.3, T6) · Status: accepted
 - Basis: Preferred — the user's call; supersedes DEC-086 and DEC-093.

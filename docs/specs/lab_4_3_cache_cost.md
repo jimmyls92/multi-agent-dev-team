@@ -9,7 +9,9 @@
   4.4 delivery). Measuring and reducing cost and latency is a later lab of its
   own (DEC-259).
 - **Decisions:** DEC-224, DEC-230 (product, Module 4 batch); DEC-256..DEC-259
-  (product, this lab); DEC-260..DEC-263 (technical). Also DEC-200 (large
+  (product, this lab); DEC-260..DEC-263 (technical); DEC-264..DEC-269
+  (found while building: breaker and cache, Monitoring, PM model, test tasks,
+  evaluation model, retries and the cache). Also DEC-200 (large
   evaluation model), DEC-216 (`cached_tokens`), DEC-223 (open circuit),
   DEC-233 (resilient model call). Backlog folded in: IMP-024 (smaller model
   for the self-evaluation). Not in this spec: the provisional decisions that
@@ -230,16 +232,9 @@ Tests in `tests/test_tracing.py` unless said otherwise.
   `task_1`: 2) and `qa_rounds` (their sum), and the root's totals equal the
   cost report's
 
-#### AC-4.3-17 — Monitoring groups by agent on a real run
+#### AC-4.3-17 — Monitoring groups by agent on a real run · dropped
 
-- **Origin:** ours (DEC-230)
-- **Verify:** manual — a real run with tracing on
-- **Given** the run's project in LangSmith
-- **When** a Monitoring chart of tokens or cost is grouped by the metadata
-  key `agent_name`
-- **Then** it shows `pm`, `coder` and `qa`; a screenshot or the chart's
-  numbers go to `docs/evidence/lab_4_3/`. If Monitoring cannot group by
-  metadata, the evidence says so and the root span summaries stand alone
+Moved to the backlog as IMP-035 (DEC-265): no criterion asks for it.
 
 ### Live evidence and docs
 
@@ -251,8 +246,32 @@ Tests in `tests/test_tracing.py` unless said otherwise.
 - **Given** an empty `CACHE_DIR`
 - **When** the three runs finish
 - **Then** the second run's cost report has `response_cache_hits` > 0 for the
-  PM and a lower cost than the first; the third has none; logs and reports go
-  to `docs/evidence/lab_4_3/`
+  PM and the PM's cost is 0; the third has no hits; logs and reports go to
+  `docs/evidence/lab_4_3/`. The total cost is not compared: the Coder's
+  prompts carry Chroma memories that change between runs, so its calls
+  differ and miss the cache
+
+#### AC-4.3-20 — The PM never makes a task of tests
+
+- **Origin:** ours (DEC-267), C3.1, C2.4
+- **Verify:** unit — `tests/test_pm_agent.py::test_ac_4_3_20_test_only_task_retried`,
+  `test_ac_4_3_20_code_and_its_tests_accepted`
+- **Given** a task list where one task's `.py` files are only test files
+  (`test_*.py`, `*_test.py`, `conftest.py`, or files in a `tests` folder)
+- **When** the PM validates it
+- **Then** the list is rejected with a message that the QA agent writes the
+  tests, and the corrective retry gives the final list; a task with code and
+  its test file is accepted
+
+#### AC-4.3-21 — A retry that needs a new answer skips the cache
+
+- **Origin:** ours (DEC-269), regression C3.3 (DEC-169)
+- **Verify:** unit — `tests/test_llm_cache.py::test_ac_4_3_21_fresh_answers_skip_and_replace_the_entry`,
+  `test_ac_4_3_21_qa_retry_asks_the_model_again`
+- **Given** a fresh cache entry with an answer the QA could not use
+- **When** the QA tries once more on the same code
+- **Then** the model is called again, the new answer replaces the entry, and
+  the task is approved with that answer
 
 #### AC-4.3-19 — The README says what is built
 
@@ -357,9 +376,10 @@ Task status: todo | map | in progress | review | done
 
 - **Covers:** AC-4.3-14, AC-4.3-15, AC-4.3-16
 
-### T6 — Live evidence and the evaluation model · todo
+### T6 — Live evidence and the evaluation model · done
 
-- **Covers:** AC-4.3-10, AC-4.3-17, AC-4.3-18
+- **Covers:** AC-4.3-10, AC-4.3-18, AC-4.3-20 and AC-4.3-21 (found in its live
+  runs; AC-4.3-17 dropped, DEC-265)
 
 ### T7 — README and configuration · todo
 
