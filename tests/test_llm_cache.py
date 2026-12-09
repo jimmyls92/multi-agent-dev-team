@@ -39,6 +39,7 @@ from orchestration.workspace import REPO_ROOT
 from tests.coder_helpers import successful_task
 from tests.conftest import HashEmbedding
 from tests.fakes import ScriptedChatModel, tool_call_reply
+from tests.test_integration_loop import loop  # noqa: F401 (fixture)
 
 TOOL = {"type": "function", "function": {"name": "write_file", "parameters": {"type": "object"}}}
 
@@ -430,3 +431,38 @@ def test_dec_264_hit_tells_the_breaker_nothing(tmp_path, clock):
     call_model(model, lambda: model.invoke("hi"))
     assert breaker.state == "half_open"
     assert len(model.calls) == 1
+
+
+def test_ac_4_3_21_fresh_answers_skip_and_replace_the_entry(tmp_path, clock):
+    cache = ResponseCache(tmp_path / "cache", ttl=60)
+    model = _model(cache, [AIMessage("rejected"), AIMessage("better")])
+    assert model.invoke("hi").content == "rejected"
+
+    with llm_cache.fresh_answers():
+        again = model.invoke("hi")
+
+    assert again.content == "better"
+    assert len(model.calls) == 2
+    assert model.invoke("hi").content == "better"
+    assert len(model.calls) == 2
+
+
+def test_ac_4_3_21_qa_retry_asks_the_model_again(loop, tmp_path, clock):
+    from orchestration.graph import run
+    from tests.test_integration_loop import _pm, _task_draft, approved, qa_broken
+    from tests.test_pm_agent import REQUIREMENT
+
+    cache = ResponseCache(tmp_path / "cache", ttl=60)
+    model = _model(cache, [AIMessage("broken"), AIMessage("good")])
+
+    async def review(task):
+        """Asks the cached model about task_1: a ``broken`` answer is a QA failure."""
+        if task.task_id != "task_1":
+            return approved(task.task_id)
+        answer = model.invoke(f"Review {task.task_id}").content
+        return approved(task.task_id) if answer == "good" else qa_broken(task.task_id)
+
+    final = run(REQUIREMENT, pm_model=_pm(_task_draft(1)), coder_model=ScriptedChatModel([]), qa_review=review)
+
+    assert len(model.calls) == 2
+    assert (final.tasks[0].status, final.tasks[0].reviews) == ("done", 1)

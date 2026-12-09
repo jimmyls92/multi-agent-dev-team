@@ -5396,7 +5396,7 @@ A decision can mix bases; then each part states its own.
 - Code: pending (Lab 4.3)
 
 ### DEC-258 Every successful LLM call is cacheable; tools still run
-- Date: 2026-12-09 · Area: Cost (Lab 4.3) · Status: accepted
+- Date: 2026-12-09 · Area: Cost (Lab 4.3) · Status: accepted; refined by DEC-269
 - Basis: Preferred; refines DEC-224
 - Context: DEC-224 caches the response to an exact request; which calls are
   eligible was open.
@@ -5626,3 +5626,23 @@ A decision can mix bases; then each part states its own.
   the critique still happens.
 - Alternatives: keep `openai/gpt-5.4` and justify it as the critic call.
 - Code: `orchestration/settings.py` — `DEFAULT_EVALUATION_MODEL`; `.env.example`
+
+### DEC-269 A retry that needs a new answer skips the cache
+- Date: 2026-12-09 · Area: Cost and QA (Lab 4.3, T6) · Status: accepted
+- Basis: Preferred; refines DEC-258, keeps DEC-169 working
+- Context: in the first T6 cache run, the QA could not write valid tests for
+  a task and tried once more on the same code (DEC-169). The second attempt
+  made the same requests, so the cache replayed the answers already
+  rejected (2 hits) and the task closed as "the QA could not review it".
+  For LangChain a draft our validation rejects is still a successful call,
+  so it is stored, and a later run would replay it too until it expires.
+- Decision: `llm_cache.fresh_answers()` makes every lookup inside it a miss
+  while the new answers are still stored, replacing the old entries. The
+  QA's second attempt runs inside it. With the breaker open, a call inside
+  it finds no answer and the original error stands (DEC-261).
+- Why: a retry whose point is a different answer must ask the model; the
+  stored entry is replaced, so the next run gets the newer answer.
+- Alternatives: not storing answers our validation rejects (the cache
+  cannot tell, the check comes later); no cache for the QA (loses its hits).
+- Code: `orchestration/llm_cache.py` — `fresh_answers`, `ResponseCache.lookup`;
+  `agents/qa_agent.py` — `make_qa_node`

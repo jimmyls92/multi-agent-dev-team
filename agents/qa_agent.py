@@ -59,6 +59,7 @@ from agents.llm_helpers import PYTHON_ENVIRONMENT, StructuredOutputError, struct
 from llm_client import get_chat_model
 from orchestration.a2a import A2AMessage, A2AProtocolError, inbox, payload_model, send
 from orchestration.error_handling import StructuredError
+from orchestration.llm_cache import fresh_answers
 from orchestration.node_guard import guard_node
 from orchestration.settings import DEFAULT_QA_MODEL, int_setting, load_role_models  # noqa: F401
 from orchestration.state import (
@@ -1844,7 +1845,8 @@ def make_qa_node(review: Review | None = None) -> Callable[[ProjectState, Runtim
         retried = _qa_failed(report)
         if retried:  # DEC-169: once more on the same code, not a new review
             logger.warning("%s: the QA could not review it; trying once more", task.task_id)
-            report = _review_once(review or run_qa, task)
+            with fresh_answers():  # DEC-269: the cache would replay the rejected answers
+                report = _review_once(review or run_qa, task)
         qa_failed = retried and _qa_failed(report)
         intent, status, reason = _verdict(report, asked.review, asked.limit, qa_failed)
 

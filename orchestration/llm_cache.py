@@ -45,6 +45,8 @@ wall_clock = time.time
 
 # DEC-261: set while a call may only be answered from the cache.
 _cache_only: ContextVar[bool] = ContextVar("cache_only", default=False)
+# DEC-269: a retry that wants a new answer reads nothing from the cache.
+_fresh_answers: ContextVar[bool] = ContextVar("fresh_answers", default=False)
 # DEC-264: the hit counter of the call in progress, if anyone counts.
 _hits: ContextVar[list[int] | None] = ContextVar("cache_hits", default=None)
 
@@ -65,6 +67,24 @@ def cache_only() -> Iterator[None]:
         yield
     finally:
         _cache_only.reset(token)
+
+
+@contextmanager
+def fresh_answers() -> Iterator[None]:
+    """Makes every call inside the block skip the stored answers (DEC-269).
+
+    The new answers are still stored, replacing the old entries. Used by a
+    retry whose point is a different answer: the stored one was rejected,
+    and replaying it would repeat the rejection.
+
+    Yields:
+        Nothing; the mode ends with the block.
+    """
+    token = _fresh_answers.set(True)
+    try:
+        yield
+    finally:
+        _fresh_answers.reset(token)
 
 
 @contextmanager
@@ -143,7 +163,8 @@ class ResponseCache(BaseCache):
         """Returns the stored answer of a request while it is fresh.
 
         A hit is counted for ``count_hits``; a miss inside ``cache_only``
-        raises instead of letting the call reach the provider.
+        raises instead of letting the call reach the provider. Inside
+        ``fresh_answers`` every lookup is a miss (DEC-269).
 
         Args:
             prompt: The serialised messages.
@@ -155,7 +176,7 @@ class ResponseCache(BaseCache):
         Raises:
             CacheMiss: On a miss inside ``cache_only`` (DEC-261).
         """
-        found = self._fresh(prompt, llm_string)
+        found = None if _fresh_answers.get() else self._fresh(prompt, llm_string)
         if found is not None:
             hits = _hits.get()
             if hits is not None:
