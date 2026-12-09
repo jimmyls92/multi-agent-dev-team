@@ -627,6 +627,7 @@ pytest tests/ --run-llm                            # also the tests with the rea
 pytest tests/test_integration_pipeline.py --run-llm -k graded_demo   # only the Module 2 graded demo
 pytest tests/test_integration_loop.py --run-llm -k 40                # the Module 3 linked-list demo
 pytest tests/test_reflection.py --run-llm -k 41                      # self-reflection on a planted bug
+pytest tests/test_e2e.py --run-llm --evidence-dir docs/evidence/c4_7   # the three published tasks end to end
 CHROMA_PATH=.chroma-test python -m tests.test_memory   # Lab 1.1 recall test, real LLM
 ```
 
@@ -653,6 +654,8 @@ AC-3.3-30 of `docs/specs/lab_3_3_a2a_loop.md`).
 | Response cache (Lab 4.3) | `test_llm_cache.py` | A hit within the TTL, expiry, `CACHE_TTL=0`, a broken entry read as a miss, the tools still run on a hit, the open circuit answered from a fresh entry only and the hit telling the breaker nothing, the QA's retry asking the model again, the role-to-model defaults |
 | Real LLM (`llm`) | `test_smoke.py`, `test_integration_pm.py`, `test_integration_coder.py`, `test_integration_pipeline.py`, `test_qa_agent.py`, `test_reflection.py`, `test_integration_loop.py` | A Coder task run; the PM's spec; the **Module 2 graded demo**, whose API passes the request fixture in `tests/api_fixture.py`; the live QA; the planted-bug self-reflection (AC-3.3-41); the **linked-list demo** through the whole team, whose QA tests call `insert`, `delete`, `search` and `reverse` and pass (AC-3.3-40) |
 | Request fixture | `test_api_fixture.py` | The fixture passes a correct API and fails one that answers 415 to a body that is not JSON (DEC-118) |
+| End to end (Lab 4.4) | `test_e2e.py`, `test_e2e_fixtures.py`, `e2e_fixtures.py` | The real team on the published BST, linked-list and API tasks, sent word for word; our own fixtures, not the QA's tests, check the generated code in a subprocess: the class is found by its methods, values come back sorted or in list order, searches, deletes (head, middle, tail, a missing value) and reverse; each fixture passes a correct implementation with other names and fails broken ones (DEC-273, DEC-280); `--evidence-dir` copies each run's code, fixture output, cost report and run log (DEC-281) |
+| Safety and limits (Lab 4.4) | `test_memory_behaviour.py`, `test_tools_behaviour.py`, `test_coder_limits.py`, `test_requirements.py`, `test_docs.py` | The current input never comes back as a memory, a failed turn leaves the window as it was, exact duplicates update one memory; tools confined to the workspace, scripts run with no credentials in their environment, in their own folder, with stdin closed and their whole process group killed; the Coder stops at 10 model calls whether it answers text or calls tools forever, invalid tool arguments never run the tool, the result comes from the messages; every dependency pinned to the installed version; the evidence index and the README's paths match the repo |
 
 The mocked tests use scripted fake chat models (`tests/fakes.py`), so they
 check the agents' and the graph's behavior without an API key.

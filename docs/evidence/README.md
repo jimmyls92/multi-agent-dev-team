@@ -85,3 +85,29 @@ Also the cost reports in `c4_2/` and `c4_5/`.
 | `c4_5/ac_3_3_41_mini.log` | The planted-bug test five times with the small evaluation model: 5 of 5 passed. | `EVALUATION_MODEL=openai/gpt-5.4-mini pytest --run-llm -k 41 tests/test_reflection.py` |
 | `c4_5/demo_linked_list.log` | The linked-list demo with the small evaluation model: `RESULT: success`. | `python main.py "<linked-list requirement>"` |
 | `c4_5/cost_report_demo_a9aab32f-19a4-4416-a442-5dc21630f172.json` | That demo's cost report. | as above |
+
+## C4.7 — The team builds the three published tasks end to end
+
+Each run sends the published text word for word; our own fixtures, not the
+QA's tests, check the files the Coder wrote (DEC-273, DEC-280).
+
+| File | What it shows | Reproduce |
+|---|---|---|
+| `c4_7/bst/code/binary_search_tree.py` | The BST the team wrote: `insert`, `search`, `in_order_traversal`. | `pytest --run-llm tests/test_e2e.py -k bst --evidence-dir docs/evidence/c4_7` |
+| `c4_7/bst/code/verify_bst.py` | The Coder's own check script, run with `exec_python`. | `pytest --run-llm tests/test_e2e.py -k bst --evidence-dir docs/evidence/c4_7` |
+| `c4_7/bst/fixture.txt` | The BST fixture: the class found by its methods, an empty tree, the sorted in-order values (duplicates kept) and searches for present and missing values. `FIXTURE OK`. | as above |
+| `c4_7/bst/cost_report.json` | The BST run's cost report: `success`, 28 LLM calls, 0.067 USD; task_1 approved at review 1, task_2 at review 2. | as above |
+| `c4_7/bst/run_log.jsonl` | The run log: one line per agent step and per closed task, then `run_finished`. | as above |
+| `c4_7/linked_list/code/linked_list.py` | The linked list the team wrote: `insert`, `delete`, `search`, `reverse`. | `pytest --run-llm tests/test_e2e.py -k linked_list --evidence-dir docs/evidence/c4_7` |
+| `c4_7/linked_list/code/check_linked_list.py` | One of the Coder's check scripts. | `pytest --run-llm tests/test_e2e.py -k linked_list --evidence-dir docs/evidence/c4_7` |
+| `c4_7/linked_list/code/check_linked_list_delete_search.py` | One of the Coder's check scripts. | `pytest --run-llm tests/test_e2e.py -k linked_list --evidence-dir docs/evidence/c4_7` |
+| `c4_7/linked_list/code/check_linked_list_reverse.py` | One of the Coder's check scripts. | `pytest --run-llm tests/test_e2e.py -k linked_list --evidence-dir docs/evidence/c4_7` |
+| `c4_7/linked_list/fixture.txt` | The linked-list fixture: an empty list, insert order, search, delete of the middle, head and tail and of a missing value, and reverse. `FIXTURE OK`. | as above |
+| `c4_7/linked_list/cost_report.json` | The linked-list run's cost report: `success`, 34 LLM calls, 0.110 USD; three tasks, each approved at review 1. | as above |
+| `c4_7/linked_list/run_log.jsonl` | The run log: one line per agent step and per closed task, then `run_finished`. | as above |
+| `c4_7/api/code/app.py` | The Flask API the team wrote: `GET /health`, `POST /echo` with input validation. | `pytest --run-llm tests/test_e2e.py -k api --evidence-dir docs/evidence/c4_7` |
+| `c4_7/api/code/check_app.py` | The Coder's check script. | `pytest --run-llm tests/test_e2e.py -k api --evidence-dir docs/evidence/c4_7` |
+| `c4_7/api/code/README.md` | The usage notes the Coder wrote with the API. | `pytest --run-llm tests/test_e2e.py -k api --evidence-dir docs/evidence/c4_7` |
+| `c4_7/api/fixture.txt` | The request fixture (`tests/api_fixture.py`) in process and against the real server: `/health`, `/echo` and four invalid bodies answered 400. | as above |
+| `c4_7/api/cost_report.json` | The API run's cost report: `success`, 48 LLM calls, 0.144 USD; task_2 approved at review 2, the others at review 1. | as above |
+| `c4_7/api/run_log.jsonl` | The run log: one line per agent step and per closed task, then `run_finished`. | as above |

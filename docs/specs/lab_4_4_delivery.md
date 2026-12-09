@@ -223,11 +223,16 @@ Tests in `tests/test_coder_limits.py`, with `ScriptedChatModel`.
 - **Origin:** C4.7 (DEC-280)
 - **Verify:** unit — `tests/test_e2e_fixtures.py::test_ac_4_4_18_fixture_tells_apart`
   [BST, linked list] and `test_ac_4_4_18_no_match_names_what_it_wanted`
-- **Given** a reference implementation with other file and class names than
-  ours, and broken ones (unsorted in-order, `search` always true, `reverse`
-  that loses a node, `delete` of a missing value raising)
+- **Given** reference implementations with other file and class names than
+  ours (a linked list that appends and one that prepends, raises
+  `ValueError` on a missing `delete` and returns a new list from `reverse`),
+  and broken ones (unsorted in-order, `search` always true, `reverse` that
+  loses a node, `delete` of a missing value raising another error)
 - **When** the fixture runs on each
-- **Then** it passes the reference and fails each broken one; on a
+- **Then** it passes each reference and fails each broken one for its own
+  fault (the output names the failed check); deleting a missing value may
+  return or raise `ValueError`/`LookupError` as long as the list is
+  unchanged, since the published task does not say; on a
   workspace with no matching class it fails naming the methods it looked
   for
 
@@ -262,6 +267,21 @@ Tests in `tests/test_coder_limits.py`, with `ScriptedChatModel`.
 - **When** the evidence helper is called with and without a folder
 - **Then** with a folder it holds the generated files, the fixture output,
   the cost report and the run log; without one nothing is written
+
+### PM tasks with behaviour (DEC-286)
+
+#### AC-4.4-28 — A packaging-only task is sent back to the PM
+
+- **Origin:** C2.1, C3.1 (DEC-286; found by the live BST run of T5)
+- **Verify:** unit — `tests/test_pm_agent.py::test_ac_4_4_28_scaffolding_task_retried`
+  [`__init__.py`, `__init__.py` and `setup.py`, `__init__.py` and a README,
+  `__init__.py` and a test file] and `test_ac_4_4_28_code_with_its_package_accepted`
+- **Given** a fake PM whose first task list has a task whose Python files
+  are only packaging
+- **When** the PM plans the tasks
+- **Then** the list is rejected with a message about behaviour, the
+  corrective retry returns a valid list and no packaging-only task reaches
+  the state; a task with code and its `__init__.py` is accepted
 
 ### Docker (DEC-275, DEC-276, DEC-282, DEC-283)
 
@@ -392,9 +412,43 @@ Task status: todo | map | in progress | review | done
   hand that the code imports without declaring it; this test cannot see
   that, the clean Docker build of T6 does.
 
-### T5 — End-to-end fixtures and tests · todo
+### T5 — End-to-end fixtures and tests · done
 
 - **Covers:** AC-4.4-18..AC-4.4-22
+- **Map** (approved 2026-12-09):
+  - Files: `tests/e2e_fixtures.py`, `tests/test_e2e_fixtures.py`,
+    `tests/test_e2e.py` (new); `tests/conftest.py` (`--evidence-dir` and the
+    `evidence_dir` fixture); `docs/evidence/c4_7/` (new) and its rows in
+    `docs/evidence/README.md`; `README.md` (the command and two rows of the
+    test table)
+  - The fixtures read any reasonable design (DEC-285); AC-4.4-18 reworded
+    to match. Every run writes to `tmp_path` with the response cache off;
+    only `--evidence-dir` copies to the repo, with local paths replaced.
+- **Run it yourself:** `pytest -q tests/test_e2e_fixtures.py`;
+  `pytest --run-llm tests/test_e2e.py --evidence-dir docs/evidence/c4_7`
+- **Review notes:** the live runs found two bugs of our fixture, each now
+  with its own case: a generated module not registered in `sys.modules`
+  broke its `@dataclass`, and a private helper (`_collect_in_order`) was
+  taken for the traversal. Both BST runs had ended `success`. A third BST
+  run ended `partially_completed`: the PM made a task of only
+  `__init__.py`, which the QA could not test (IMP-036); fixed in T5b. The
+  evidence kept is the run after T5b. Live runs in all: linked list and
+  API once each, BST four times, about 0.59 USD.
+
+### T5b — PM tasks with behaviour · done
+
+- **Covers:** AC-4.4-28
+- **Map** (approved 2026-12-09):
+  - Files: `agents/pm_agent.py` (task prompt rule, `SCAFFOLDING_FILES`,
+    `_is_scaffolding_file`, the validator); `tests/test_pm_agent.py`;
+    DEC-286; IMP-036 done; IMP-038 new (the QA importing earlier tasks'
+    modules, not done)
+- **Run it yourself:** `pytest -q tests/test_pm_agent.py -k 4_4_28`;
+  `pytest --run-llm tests/test_e2e.py -k bst`
+- **Review notes:** the BST run after the change ends `success` with two
+  tasks of behaviour, and passes the fixture. The linked-list and API
+  evidence ran before T5b; the change only rejects packaging-only tasks,
+  which neither run had.
 
 ### T6 — Docker · todo
 

@@ -23,6 +23,7 @@ import asyncio
 import hashlib
 import os
 import uuid
+from pathlib import Path
 
 import chromadb
 import pytest
@@ -41,7 +42,7 @@ from tools.mcp_server import server
 
 
 def pytest_addoption(parser):
-    """Registers the --run-llm command-line flag.
+    """Registers the --run-llm and --evidence-dir command-line options.
 
     Args:
         parser: Pytest's command-line parser.
@@ -51,6 +52,11 @@ def pytest_addoption(parser):
         action="store_true",
         default=False,
         help="run tests marked 'llm', which call the real LLM and cost tokens",
+    )
+    parser.addoption(
+        "--evidence-dir",
+        default=None,
+        help="folder where the end-to-end tests copy their evidence (DEC-281)",
     )
 
 
@@ -130,6 +136,20 @@ class HashEmbedding(EmbeddingFunction[Documents]):
             config: Configuration saved by Chroma.
         """
         return HashEmbedding()
+
+
+@pytest.fixture
+def evidence_dir(request):
+    """Returns the ``--evidence-dir`` folder, resolved, or None when not given (DEC-281).
+
+    Args:
+        request: Pytest's request for the running test.
+
+    Returns:
+        The folder, or None.
+    """
+    folder = request.config.getoption("--evidence-dir")
+    return Path(folder).resolve() if folder else None
 
 
 @pytest.fixture(autouse=True)

@@ -1,0 +1,11 @@
+ok
+ok
+ok
+found LinkedList in linked_list.py
+reads values with __iter__
+ok: empty list
+ok: insert gives [1, 2, 3, 4, 5]
+ok: search
+ok: delete of middle, head and tail gives [2, 4]; a missing value changes nothing
+ok: reverse gives [4, 2]
+FIXTURE OK

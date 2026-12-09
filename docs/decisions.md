@@ -5901,6 +5901,26 @@ A decision can mix bases; then each part states its own.
 - Alternatives: pin only the direct dependencies (a transitive release can
   still break a clean build).
 
+### DEC-285 The fixtures accept any reasonable reading of what the published task leaves open
+- Date: 2026-12-09 · Area: Tests (Lab 4.4, technical) · Status: accepted
+- Basis: Preferred; refines DEC-280
+- Context: the published linked-list and BST texts do not say whether
+  `insert` appends or prepends, whether `reverse` works in place or returns
+  a new list, how the values are read, what `search` returns, whether a BST
+  keeps duplicates, or what deleting a missing value does.
+- Decision: the linked-list fixture reads values through `__iter__`, a list
+  method (`to_list`, `values`, ...) or the `head`/`next` nodes; accepts
+  appending or prepending, `reverse` in place or returning a new list, any
+  truthy or falsy `search` result, and a missing `delete` that returns or
+  raises `ValueError`/`LookupError` as long as the list is unchanged. The BST
+  fixture accepts an in-order result with or without duplicates and items
+  that are values or nodes. Anything else fails, naming the check.
+- Why: a fixture that rejects a valid design would fail a good run for a
+  rule the course never set.
+- Alternatives: a raising `delete` counted as broken, as first written in
+  AC-4.4-18 (`raise ValueError` is a common, valid design).
+- Code: `tests/e2e_fixtures.py`
+
 ### DEC-286 Every PM task adds behaviour: packaging-only tasks are rejected
 - Date: 2026-12-09 · Area: PM Agent (Lab 4.4, T5b) · Status: accepted
 - Basis: Preferred (C2.1: at least two tasks; C3.1: the QA tests each task);

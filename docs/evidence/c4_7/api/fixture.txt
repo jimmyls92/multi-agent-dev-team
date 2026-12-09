@@ -1,0 +1,4 @@
+in process: return code 0
+FIXTURE OK
+
+real server: GET /health, POST /echo and the invalid bodies answered as expected
