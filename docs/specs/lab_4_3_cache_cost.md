@@ -283,7 +283,8 @@ Moved to the backlog as IMP-035 (DEC-265): no criterion asks for it.
   turn it off, that the tools still run); the difference between
   `response_cache_hits` and the provider prompt cache (KV, `cached_tokens`);
   the role-to-model table with the outcome of AC-4.3-10; and how to see spend
-  per agent in the root span, the cost report and Monitoring. `.env.example`
+  per agent in the root span, the run log and the cost report (Monitoring
+  dropped, DEC-265). `.env.example`
   lists `CACHE_TTL` and `CACHE_DIR`, and `.gitignore` excludes `CACHE_DIR`
 
 ## Tasks
@@ -381,7 +382,7 @@ Task status: todo | map | in progress | review | done
 - **Covers:** AC-4.3-10, AC-4.3-18, AC-4.3-20 and AC-4.3-21 (found in its live
   runs; AC-4.3-17 dropped, DEC-265)
 
-### T7 — README and configuration · todo
+### T7 — README and configuration · done
 
 - **Covers:** AC-4.3-19
 

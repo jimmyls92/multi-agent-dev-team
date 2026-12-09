@@ -55,8 +55,16 @@ in the course guide. Each LLM call has its own timeout, `LLM_TIMEOUT`
 |---|---|---|---|
 | Coder (ReACT passes) | `LLM_MODEL` | `openai/gpt-5.4-mini` | Many calls per task: small and fast (DEC-086) |
 | QA (test drafts, fixes) | `QA_MODEL` | `anthropic/claude-haiku-5.5` | Small and fast; executed tests decide, not the model (DEC-150) |
-| PM | `PM_MODEL` | `openai/gpt-5.4` | 2-4 calls per run that plan the whole project (DEC-093) |
-| Coder's self-evaluation | `EVALUATION_MODEL` | `openai/gpt-5.4` | 1-2 calls per review; the small model was not reliable at judging code (DEC-200) |
+| PM | `PM_MODEL` | `openai/gpt-5.4-mini` | 2-4 calls per run that plan the whole project; see the note below (DEC-266) |
+| Coder's self-evaluation | `EVALUATION_MODEL` | `openai/gpt-5.4-mini` | 1-2 calls per review; measured on the planted bug (5 of 5) and the linked-list demo before it replaced `openai/gpt-5.4` (DEC-268, `docs/evidence/lab_4_3/evaluation_model.md`) |
+
+**Note on the PM's model (C4.5).** The course asks for a larger model for the
+PM. The OpenRouter organization this project runs on lets only small models
+through its guardrail (`openai/gpt-5.4`, `openai/gpt-5.5`, `openai/gpt-4.1`
+and `anthropic/claude-sonnet-5.5` answer 404 "Model blocked by guardrail"),
+so the default is the small model (DEC-266). The allocation is configuration
+only: `PM_MODEL=openai/gpt-5.4` (priced in `docs/rates.json`) gives the PM the
+larger model with no code change.
 
 ## Setup
 
@@ -77,8 +85,10 @@ limit, the Coder's workspace), the MCP client's timeout, the QA (its
 folder, model, attempts and per-test timeout), the Coder-QA loop
 (`QA_MAX_ITERATIONS`, `RUN_TIMEOUT`, `REFLECTION_MAX_ROUNDS`) and
 resilience (`RETRY_MAX`, `RETRY_BASE_DELAY`, `RETRY_MAX_DELAY`,
-`BREAKER_COOLDOWN`, `BREAKER_STATE_FILE`). The loop and resilience settings
-are read and validated when each run starts (DEC-180).
+`BREAKER_COOLDOWN`, `BREAKER_STATE_FILE`), the response cache (`CACHE_TTL`,
+`CACHE_DIR`) and telemetry (`RATES_FILE`, `COST_REPORT_DIR`, `LANGSMITH_*`).
+The loop and resilience settings are read and validated when each run starts
+(DEC-180).
 
 ## Running the team
 
@@ -214,6 +224,60 @@ agent's loop; the SDK's own retries are off (`max_retries=0`, DEC-234).
 
 A real run against an address where nothing listens is in
 `docs/evidence/lab_4_2/unreachable_provider.md` (AC-4.2-37).
+
+### Cache, cost and traces (Module 4, C4.1, C4.4, C4.5)
+
+Every run leaves three records with the same id, the `<run_id>` the final
+report prints:
+
+| Record | Where | What it holds |
+|---|---|---|
+| LangSmith trace | project `LANGSMITH_PROJECT`, when `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` is set | One root trace per run (its id is the run id) with a child span per PM, Coder, Reflect and QA execution; each span has `agent_name`, `token_count`, `tool_calls`, `duration_ms`, `retries` and `response_cache_hits` (DEC-207, DEC-213). Without tracing the run goes on and logs a WARNING (DEC-211) |
+| Run log | `docs/run_logs/<run_id>.jsonl` (`RUN_LOG_DIR`) | One JSON line per node execution with the span's values, one per closed task, and a last `run_finished` line (DEC-210, DEC-218) |
+| Cost report | `docs/cost_reports/<run_id>.json` (`COST_REPORT_DIR`) | Every LLM call (agent, step, task, model, prompt, cached and completion tokens, USD) and its totals per agent, per task and for the run; the parts add up to the total (DEC-212). Prices come from `docs/rates.json` (`RATES_FILE`) |
+
+**Spend per agent and per step** (DEC-230, DEC-263). Each graph node gives its
+runs `agent_name` (`pm`, `coder`, `qa`; Reflect counts as `coder`) and each
+call states its `step`: `spec` and `tasks` for the PM, `plan`, `react` and
+`reflect` for the Coder, `review_<n>` for the QA. At the end of a run the
+root span's metadata, the `run_finished` line and the cost report carry the
+same summary, built from the same calls:
+
+- `usage_by_agent`: per agent, prompt and completion tokens, `llm_calls`,
+  `tool_calls`, `response_cache_hits` and `cost_usd`;
+- `tokens_by_step`: tokens per step;
+- `rounds_by_task` and `qa_rounds`: QA reviews per task and in total;
+- on the root span also the run's `token_count` and `cost_usd`, equal to the
+  cost report's totals.
+
+**Response cache** (DEC-224, DEC-258, DEC-260). Every model call goes through
+an on-disk cache (`orchestration/llm_cache.py`, a LangChain `BaseCache`). The
+key is the model, its parameters, the tools it is given and the exact
+messages; the entry is the whole answer, tool calls included, so the tools
+still run on a hit and their effects (files written, scripts run) happen
+again. Settings:
+
+- `CACHE_TTL`: seconds an answer stays fresh, 3600 by default; an older entry
+  is never used. `CACHE_TTL=0` turns the cache off.
+- `CACHE_DIR`: the folder, `.llm_cache` by default (outside git).
+
+A hit costs 0 tokens and 0 USD and is counted in `response_cache_hits`. This
+is not the provider's prompt cache (its KV cache), whose reused prompt tokens
+appear as `cached_tokens` and are still paid at a lower rate (DEC-216,
+DEC-262). While a model's circuit is open, a call is tried once against the
+cache only: a fresh entry answers it, otherwise the structured error stands
+(DEC-257, DEC-261); an answer from the cache tells the breaker nothing
+(DEC-264). When the QA could not review a task and tries once more on the
+same code, that retry skips the cache, so it gets a new answer instead of the
+one just rejected (DEC-269).
+
+What hits in practice: the PM's calls repeat exactly for the same
+requirement, so a second run within the TTL gets them from the cache, at no
+cost. The Coder's prompts carry the memories retrieved from Chroma, which
+change from run to run, so its calls rarely hit. In
+`docs/evidence/lab_4_3/cache_hit_expiry.md` the second of three runs of the
+same requirement got both PM calls from the cache, and the third, with
+`CACHE_TTL=1`, none.
 
 ### Trying the generated API
 
@@ -560,7 +624,7 @@ AC-3.3-30 of `docs/specs/lab_3_3_a2a_loop.md`).
 |---|---|---|
 | Tools | `test_file_io.py`, `test_code_executor.py`, `test_server_guard.py`, `test_workspace.py`, `test_workspace_settings.py` | File reads and writes, script and pytest output, errors and timeouts, a file starting a web server is never run (DEC-116), workspace archive and folder settings |
 | MCP | `test_mcp_server.py`, `test_mcp_client.py` | The real server in memory and over stdio: `read_file`, the listing, rejected paths (outside, hidden, symlinks), truncation, errors, the log lines, the client's timeout |
-| PM | `test_pm_agent.py`, `test_llm_helpers.py` | Spec and task schemas (every task has a `.py` file), the corrective retry, consolidation of more than 8 tasks with every criterion still covered |
+| PM | `test_pm_agent.py`, `test_llm_helpers.py` | Spec and task schemas (every task has a `.py` file and no task is only tests, DEC-267), the corrective retry, consolidation of more than 8 tasks with every criterion still covered |
 | Shared state and A2A | `test_state.py`, `test_a2a.py`, `test_qa_report.py` | Invalid values are rejected and the state survives a JSON round trip; A2A messages with an unknown intent or agent, `sender == receiver`, a wrong payload or a wrong `correlation_id` are rejected; the **QA issue schema** and its computed `approved` |
 | Coder node | `test_coder_node.py`, `test_coder_passes.py` | One task per step: its prompt, status, result and accumulated code; the prompts of first, improvement and correction passes |
 | Self-reflection | `test_reflection.py` | The rubric schema, kind → severity, the ranking, improvement only on High/Medium bugs, the best version restored and sent, an unavailable evaluation |
@@ -568,6 +632,8 @@ AC-3.3-30 of `docs/specs/lab_3_3_a2a_loop.md`).
 | Graph and loop | `test_pipeline.py`, `test_integration_pm.py`, `test_integration_coder.py`, `test_integration_pipeline.py`, `test_integration_loop.py`, `test_loop_settings.py` | The PM → Coder handoff in one graph; **loop success** (AC-3.3-29), **loop max iterations**: exactly `QA_MAX_ITERATIONS` reviews, task failed, run partially completed (AC-3.3-30); QA feedback driving a revision with the real QA (AC-3.3-31); QA failure retried, protocol error, next task after a failure, out of time; loop settings from the environment |
 | Entry point | `test_main.py` | Output, final report, `RESULT:` verdict and exit codes |
 | Resilience (Lab 4.2) | `test_error_handling.py`, `test_resilient_calls.py`, `test_circuit_breaker.py`, `test_degradation.py`, `test_final_report.py` | Error classes, at most 3 retries with exponential backoff and jitter at the single call (model, tool, MCP), the breaker opening after 3 failed calls, failing fast, half-opening and logging each transition, a `suspect` start after a run that left it open; what a failure stops, closes or skips, a failed Coder pass reviewed by the QA, and the final report |
+| Traces and cost (Lab 4.1, Lab 4.3) | `test_tracing.py`, `test_usage.py`, `test_cost_report.py`, `test_run_log.py` | One root trace per run with a span per agent execution and its metadata; every LLM call recorded with its tokens and cost, response cache hits counted apart from `cached_tokens`; the cost report and the run log adding up; `agent_name` and `step` on every LLM run and the same spend summary on the root span, the run log and the report |
+| Response cache (Lab 4.3) | `test_llm_cache.py` | A hit within the TTL, expiry, `CACHE_TTL=0`, a broken entry read as a miss, the tools still run on a hit, the open circuit answered from a fresh entry only and the hit telling the breaker nothing, the QA's retry asking the model again, the role-to-model defaults |
 | Real LLM (`llm`) | `test_smoke.py`, `test_integration_pm.py`, `test_integration_coder.py`, `test_integration_pipeline.py`, `test_qa_agent.py`, `test_reflection.py`, `test_integration_loop.py` | A Coder task run; the PM's spec; the **Module 2 graded demo**, whose API passes the request fixture in `tests/api_fixture.py`; the live QA; the planted-bug self-reflection (AC-3.3-41); the **linked-list demo** through the whole team, whose QA tests call `insert`, `delete`, `search` and `reverse` and pass (AC-3.3-40) |
 | Request fixture | `test_api_fixture.py` | The fixture passes a correct API and fails one that answers 415 to a body that is not JSON (DEC-118) |
 
