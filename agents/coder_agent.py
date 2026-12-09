@@ -12,7 +12,6 @@ In the Coder-QA loop each pass gets its own prompt: first_pass_prompt(),
 improvement_prompt() or correction_prompt() (Lab 3.3, DEC-187).
 
 Attributes:
-    MODEL: OpenRouter model id, from the LLM_MODEL environment variable.
     MAX_ITERATIONS: Model calls allowed in the tool loop per task (C1.4,
         DEC-070); the plan call is not counted.
     RECURSION_LIMIT: LangGraph step limit; a safety net only, well above
@@ -61,7 +60,7 @@ from memory import SlidingWindowBuffer, build_context, store_memory, store_outco
 from orchestration.a2a import A2AMessage, inbox, payload_model, send
 from orchestration.error_handling import call_resilient, classify_error, model_key, resilient_model_call
 from orchestration.node_guard import guard_node
-from orchestration.settings import RunSettings, load_run_settings
+from orchestration.settings import RunSettings, load_role_models, load_run_settings
 from orchestration.state import (
     Bug,
     CoderResult,
@@ -81,7 +80,6 @@ from tools.handlers import resolve_in_workspace
 if TYPE_CHECKING:  # DEC-196: the reflection module imports this one
     from agents.coder_reflection import SelfEvaluationBase
 
-MODEL = os.getenv("LLM_MODEL", "openai/gpt-5.4-mini")
 MAX_ITERATIONS = 10  # C1.4, DEC-070
 RECURSION_LIMIT = 10 * MAX_ITERATIONS  # DEC-079: safety net only
 
@@ -320,8 +318,8 @@ def build_agent(model: BaseChatModel | None = None):
     """Builds the Coder's tool loop with ``create_agent`` (DEC-069).
 
     Args:
-        model: Chat model to use. Defaults to ``get_chat_model(MODEL)``;
-            tests pass a fake model.
+        model: Chat model to use. Defaults to the Coder's configured model
+            (``coder_model()``); tests pass a fake model.
 
     Returns:
         The compiled LangGraph agent. Invoke it with the task as the only
@@ -329,7 +327,7 @@ def build_agent(model: BaseChatModel | None = None):
         ``structured_response`` (a Finish) or, at the limit, without one.
     """
     return create_agent(
-        model or get_chat_model(MODEL),
+        model or coder_model(),
         AGENT_TOOLS,
         # DEC-079: after_model hooks run in reverse order, so the call limit
         # goes last: it counts every model call, nudges included, before
@@ -558,6 +556,18 @@ def result_from_messages(
 # --- Task entry points --------------------------------------------------------
 
 
+def coder_model() -> BaseChatModel:
+    """Returns the Coder's configured chat model (``LLM_MODEL``, C4.5).
+
+    The model id is read on every call, so a changed ``.env`` applies to the
+    next run (DEC-190).
+
+    Returns:
+        The shared chat model for the Coder's model id.
+    """
+    return get_chat_model(load_role_models(os.environ).coder)
+
+
 def make_plan(task: str, window: SlidingWindowBuffer, model: BaseChatModel | None = None) -> Plan:
     """Makes the validated plan of a task with one LLM call (DEC-071).
 
@@ -567,7 +577,7 @@ def make_plan(task: str, window: SlidingWindowBuffer, model: BaseChatModel | Non
     Args:
         task: The user's request.
         window: Short-term window of the session.
-        model: Chat model to use. Defaults to ``get_chat_model(MODEL)``.
+        model: Chat model to use. Defaults to ``coder_model()``.
 
     Returns:
         The plan, validated with Pydantic (C4.6).
@@ -577,7 +587,7 @@ def make_plan(task: str, window: SlidingWindowBuffer, model: BaseChatModel | Non
             (DEC-233); an invalid plan is a failure too (DEC-027).
     """
     messages = build_context(task, window, system_prompt=PLAN_SYSTEM_PROMPT)
-    chat_model = model or get_chat_model(MODEL)
+    chat_model = model or coder_model()
     planner = chat_model.with_structured_output(Plan, method="function_calling")
     prompt = convert_to_messages(messages)
     plan = call_resilient(model_key(chat_model), lambda: planner.invoke(prompt))  # DEC-233
@@ -604,7 +614,7 @@ def run_agent(
         task: The user's request.
         window: Short-term window of the session.
         model: Chat model for the plan and the loop. Defaults to the
-            configured one (``get_chat_model(MODEL)``); tests pass a fake
+            configured one (``coder_model()``); tests pass a fake
             model (DEC-105).
 
     Returns:

@@ -60,7 +60,7 @@ from llm_client import get_chat_model
 from orchestration.a2a import A2AMessage, A2AProtocolError, inbox, payload_model, send
 from orchestration.error_handling import StructuredError
 from orchestration.node_guard import guard_node
-from orchestration.settings import int_setting
+from orchestration.settings import DEFAULT_QA_MODEL, int_setting, load_role_models  # noqa: F401
 from orchestration.state import (
     FailedTest,
     Issue,
@@ -81,8 +81,6 @@ from tools.mcp_client import read_multiple_files
 load_dotenv()
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_QA_MODEL = "anthropic/claude-haiku-5.5"  # DEC-150
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -136,9 +134,7 @@ def load_qa_settings(
             f"folder {coder_dir}"
         )
 
-    model = env.get("QA_MODEL", DEFAULT_QA_MODEL)
-    if not model.strip():
-        raise ValueError("QA_MODEL must not be empty")
+    model = load_role_models(env).qa  # C4.5
 
     # DEC-174, DEC-191: the threshold is gone; a leftover value only warns.
     if "QA_BLOCKING_SEVERITY" in env:

@@ -271,7 +271,7 @@ Tests in `tests/test_tracing.py` unless said otherwise.
 Each task covers at least one AC, is reviewable in ~15 minutes and ends in one commit.
 Task status: todo | map | in progress | review | done
 
-### T1 — The response cache on disk · review
+### T1 — The response cache on disk · done
 
 - **Covers:** AC-4.3-1..AC-4.3-6
 - **Map** (approved 2026-12-09):
@@ -292,9 +292,29 @@ Task status: todo | map | in progress | review | done
   file per entry, written atomically; fresh means age in `[0, ttl]`, so a
   save time in the future is expired; `CACHE_TTL=0` neither reads nor writes.
 
-### T2 — The agents use the cache · todo
+### T2 — The agents use the cache · review
 
 - **Covers:** AC-4.3-7, AC-4.3-8, AC-4.3-9
+- **Map** (approved 2026-12-09):
+  - Files: `llm_client.py`, `orchestration/settings.py`,
+    `agents/pm_agent.py`, `agents/coder_agent.py`,
+    `agents/coder_reflection.py`, `agents/qa_agent.py`, `tests/conftest.py`,
+    `tests/test_llm_cache.py`, `.gitignore`, `.env.example` (all modified)
+  - `get_chat_model(model)` — the `ChatOpenAI` consults `ResponseCache`
+    with `CACHE_TTL` and `CACHE_DIR`; `cache=False` when the TTL is 0
+  - `RoleModels`, `load_role_models(env)` — the model id of each role, read
+    on every call; `coder_model()`, `evaluation_model()` — the Coder's and
+    the self-evaluation's configured models
+- **Run it yourself:** `pytest -q tests/test_llm_cache.py`
+- **Review notes:** the cache settings are part of the key of the shared
+  model objects (DEC-190), so a new `CACHE_TTL` or `CACHE_DIR` applies to
+  the next model built; a relative `CACHE_DIR` is under the repo root; every
+  test runs with `CACHE_TTL=0`, so a real-model test always reaches the
+  model; the constants `MODEL` and `EVALUATION_MODEL` are gone (read at
+  import, a changed `.env` needed a restart); `DEFAULT_PM_MODEL` and
+  `DEFAULT_QA_MODEL` moved to `orchestration/settings.py` and are still
+  importable from their agents. Until T4 a hit still reports the original
+  call's tokens in the cost report.
 
 ### T3 — Open breaker returns a fresh entry · todo
 

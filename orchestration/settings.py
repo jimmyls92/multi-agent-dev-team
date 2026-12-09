@@ -130,6 +130,69 @@ def load_cache_settings(env: Mapping[str, str]) -> CacheSettings:
     )
 
 
+DEFAULT_PM_MODEL = "openai/gpt-5.4"  # C4.5: larger model for the PM (DEC-086, DEC-093)
+DEFAULT_CODER_MODEL = "openai/gpt-5.4-mini"  # C4.5: small, fast model
+DEFAULT_EVALUATION_MODEL = "openai/gpt-5.4"  # DEC-200; measured with the small one in DEC-256
+DEFAULT_QA_MODEL = "anthropic/claude-haiku-5.5"  # C4.5: small, fast model (DEC-150)
+
+
+class RoleModels(BaseModel):
+    """The model id of each role: the role-to-model allocation of C4.5.
+
+    Attributes:
+        pm: The PM's model (``PM_MODEL``).
+        coder: The Coder's plan and tool loop (``LLM_MODEL``).
+        evaluation: The Coder's self-evaluation before the QA
+            (``EVALUATION_MODEL``).
+        qa: The QA's test writing and review (``QA_MODEL``).
+    """
+    model_config = ConfigDict(frozen=True)
+
+    pm: str
+    coder: str
+    evaluation: str
+    qa: str
+
+
+def load_role_models(env: Mapping[str, str]) -> RoleModels:
+    """Returns the model id of each role, read on every call (C4.5, DEC-190).
+
+    Args:
+        env: Environment variables, usually ``os.environ``.
+
+    Returns:
+        Each role's variable, or its default when unset.
+
+    Raises:
+        ValueError: If a variable is set to an empty value; the message
+            names it.
+    """
+    def model_id(name: str, default: str) -> str:
+        """Returns one role's model id.
+
+        Args:
+            name: The variable.
+            default: Its value when unset.
+
+        Returns:
+            The model id.
+
+        Raises:
+            ValueError: If the variable is set but blank.
+        """
+        value = env.get(name, default)
+        if not value.strip():
+            raise ValueError(f"{name} must not be empty")
+        return value
+
+    return RoleModels(
+        pm=model_id("PM_MODEL", DEFAULT_PM_MODEL),
+        coder=model_id("LLM_MODEL", DEFAULT_CODER_MODEL),
+        evaluation=model_id("EVALUATION_MODEL", DEFAULT_EVALUATION_MODEL),
+        qa=model_id("QA_MODEL", DEFAULT_QA_MODEL),
+    )
+
+
 def load_run_settings(env: Mapping[str, str]) -> RunSettings:
     """Returns the run's settings from the environment, with defaults.
 

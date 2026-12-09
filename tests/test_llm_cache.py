@@ -6,16 +6,33 @@ or touches the real ``CACHE_DIR``.
 
 import json
 import logging
+import os
+import uuid
 from pathlib import Path
 
+import chromadb
 import pytest
 from langchain_core.messages import AIMessage
+from pydantic import BaseModel
 
+import agents.coder_agent
+import agents.coder_reflection
+import agents.pm_agent
+import llm_client
+import memory
+from agents.coder_agent import make_plan, run_agent
+from agents.llm_helpers import structured_call
+from agents.qa_agent import load_qa_settings
+from memory import SlidingWindowBuffer
 from orchestration import llm_cache
 from orchestration.error_handling import call_resilient
 from orchestration.llm_cache import ResponseCache
-from orchestration.settings import load_cache_settings
-from tests.fakes import ScriptedChatModel
+from orchestration.settings import RoleModels, load_cache_settings, load_role_models
+from orchestration.state import ProjectState
+from orchestration.workspace import REPO_ROOT
+from tests.coder_helpers import successful_task
+from tests.conftest import HashEmbedding
+from tests.fakes import ScriptedChatModel, tool_call_reply
 
 TOOL = {"type": "function", "function": {"name": "write_file", "parameters": {"type": "object"}}}
 
@@ -193,3 +210,118 @@ def test_clear_removes_entries_only(tmp_path, clock):
 
     assert _entries(folder) == []
     assert (folder / "notes.txt").exists()
+
+
+class Answer(BaseModel):
+    """Small schema for a structured call through the cache."""
+    value: int
+
+
+def test_ac_4_3_7_hit_replays_structured_call(tmp_path, clock):
+    cache = ResponseCache(tmp_path / "cache", ttl=60)
+    first = _model(cache, [tool_call_reply("Answer", {"value": 7})])
+    assert structured_call(first, Answer, "Answer.", "What is the value?") == Answer(value=7)
+
+    again = _model(cache, [])
+    result = structured_call(again, Answer, "Answer.", "What is the value?")
+
+    assert result == Answer(value=7)
+    assert again.calls == []
+
+
+def test_ac_4_3_7_hit_still_runs_the_tools(isolated_run, tmp_path, clock, monkeypatch):
+    cache = ResponseCache(tmp_path / "cache", ttl=60)
+    task = "Create app.py that prints hello."
+    first = _model(cache, successful_task())
+    assert run_agent(task, SlidingWindowBuffer(), first).status == "success"
+    script = isolated_run / "app.py"
+    script.unlink()
+    # The same requirement in a fresh session: no memories, an empty window.
+    monkeypatch.setattr(memory, "_collection", chromadb.EphemeralClient().get_or_create_collection(
+        f"test-{uuid.uuid4().hex}", embedding_function=HashEmbedding()
+    ))
+
+    again = _model(cache, [])
+    result = run_agent(task, SlidingWindowBuffer(), again)
+
+    assert again.calls == []
+    assert result.status == "success"
+    assert script.read_text(encoding="utf-8") == 'print("hello")\n'
+    assert "hello" in result.result
+
+
+def test_ac_4_3_8_configured_models_use_cache(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test-not-a-real-key")
+    monkeypatch.setenv("CACHE_TTL", "60")
+    monkeypatch.setenv("CACHE_DIR", str(tmp_path / "cache"))
+    roles = load_role_models({})
+
+    for model_id in (roles.pm, roles.coder, roles.evaluation, roles.qa):
+        model = llm_client.get_chat_model(model_id)
+        assert isinstance(model.cache, ResponseCache)
+        assert model.cache.ttl == 60
+        assert model.cache.folder == tmp_path / "cache"
+
+    monkeypatch.setenv("CACHE_TTL", "120")
+    assert llm_client.get_chat_model(roles.pm).cache.ttl == 120
+    monkeypatch.setenv("CACHE_DIR", "my_cache")
+    assert llm_client.get_chat_model(roles.pm).cache.folder == REPO_ROOT / "my_cache"
+    monkeypatch.setenv("CACHE_TTL", "0")
+    assert llm_client.get_chat_model(roles.pm).cache is False
+
+
+def test_ac_4_3_8_tests_run_with_the_cache_off():
+    assert load_cache_settings(os.environ).ttl == 0
+
+
+def test_ac_4_3_9_role_models_defaults():
+    roles = load_role_models({})
+
+    assert roles == RoleModels(
+        pm="openai/gpt-5.4",
+        coder="openai/gpt-5.4-mini",
+        evaluation="openai/gpt-5.4",
+        qa="anthropic/claude-haiku-5.5",
+    )
+    example = Path(".env.example").read_text(encoding="utf-8")
+    for variable, model_id in (("PM_MODEL", roles.pm), ("LLM_MODEL", roles.coder),
+                               ("EVALUATION_MODEL", roles.evaluation), ("QA_MODEL", roles.qa)):
+        assert f"{variable}={model_id}\n" in example
+
+
+@pytest.mark.parametrize("variable, field", [
+    ("PM_MODEL", "pm"), ("LLM_MODEL", "coder"), ("EVALUATION_MODEL", "evaluation"), ("QA_MODEL", "qa"),
+])
+def test_ac_4_3_9_each_variable_overrides_its_role_only(variable, field):
+    defaults = load_role_models({})
+
+    roles = load_role_models({variable: "vendor/other-model"})
+
+    assert getattr(roles, field) == "vendor/other-model"
+    assert roles.model_copy(update={field: getattr(defaults, field)}) == defaults
+    with pytest.raises(ValueError, match=variable):
+        load_role_models({variable: "  "})
+
+
+def test_ac_4_3_9_agents_ask_for_their_role_model(isolated_run, monkeypatch):
+    monkeypatch.setenv("PM_MODEL", "vendor/pm")
+    monkeypatch.setenv("LLM_MODEL", "vendor/coder")
+    monkeypatch.setenv("EVALUATION_MODEL", "vendor/evaluation")
+    asked = []
+
+    def record(model_id):
+        """Records the model id asked for and stops the agent there."""
+        asked.append(model_id)
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(agents.pm_agent, "get_chat_model", record)
+    monkeypatch.setattr(agents.coder_agent, "get_chat_model", record)
+    agents.pm_agent.make_pm_node()(ProjectState(requirement="Print hello."))
+    with pytest.raises(RuntimeError):
+        make_plan("Print hello.", SlidingWindowBuffer())
+    with pytest.raises(RuntimeError):
+        agents.coder_reflection.evaluation_model()
+    qa = load_qa_settings({"QA_MODEL": "vendor/qa"}, exec_timeout=10, coder_dir=isolated_run)
+
+    assert asked == ["vendor/pm", "vendor/coder", "vendor/evaluation"]
+    assert qa.model == "vendor/qa"

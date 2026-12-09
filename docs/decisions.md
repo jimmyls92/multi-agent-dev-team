@@ -1780,7 +1780,7 @@ A decision can mix bases; then each part states its own.
 - Why: a better decomposition helps every later step at the cost of only
   two calls per run; doing it now avoids touching the PM again in Module 4.
 - Alternatives: same model for all agents until Module 4 (rework later).
-- Code: `agents/pm_agent.py` — `DEFAULT_PM_MODEL`, `make_pm_node`
+- Code: `orchestration/settings.py` — `DEFAULT_PM_MODEL`, `load_role_models` (since Lab 4.3); `agents/pm_agent.py` — `make_pm_node`
 
 ### DEC-087 The PM is a fixed two-call pipeline; failures end in state
 - Date: 2026-11-09 · Area: PM Agent (Lab 2.1) · Status: accepted
@@ -1912,7 +1912,7 @@ A decision can mix bases; then each part states its own.
 - Alternatives: a Claude Sonnet model (named in the guide, but a provider
   change with no need); renaming `LLM_MODEL` to `CODER_MODEL` now (touches
   Module 1 for no gain; left for Module 4).
-- Code: `agents/pm_agent.py` — `DEFAULT_PM_MODEL`, `make_pm_node`; `.env.example`
+- Code: `orchestration/settings.py` — `DEFAULT_PM_MODEL`, `load_role_models` (since Lab 4.3); `agents/pm_agent.py` — `make_pm_node`; `.env.example`
 
 ### DEC-094 Module layout for the PM and the graph
 - Date: 2026-11-09 · Area: Orchestration (Lab 2.1) · Status: accepted
@@ -4215,7 +4215,8 @@ A decision can mix bases; then each part states its own.
 - Revisit when: Module 4 cost reports show the evaluation is a large
   share of the run's cost.
 - Code: `agents/coder_reflection.py` (`_evaluation_schema`, `ItemCheck`,
-  `EVALUATION_MODEL`, `reflect_task`)
+  `evaluation_model`, `reflect_task`); default in
+  `orchestration/settings.py::DEFAULT_EVALUATION_MODEL` (since Lab 4.3)
 
 ### DEC-201 Any bug of the self-evaluation starts an improvement pass
 - Date: 2026-11-23 · Area: Coder self-reflection (Lab 3.3, review R1) · Status: accepted
@@ -5364,7 +5365,9 @@ A decision can mix bases; then each part states its own.
   self-evaluation before the QA uses `EVALUATION_MODEL=openai/gpt-5.4`
   (DEC-200), because the small model missed bugs. An assessor can read this
   as a large model in the Coder's path (IMP-024).
-- Decision: in Lab 4.3, run the planted-bug test (AC-3.3-41) and the
+- Decision: the four role models are read in one place,
+  `orchestration/settings.py::load_role_models` (`PM_MODEL`, `LLM_MODEL`,
+  `EVALUATION_MODEL`, `QA_MODEL`), on every call (DEC-190). In Lab 4.3, run the planted-bug test (AC-3.3-41) and the
   linked-list demo with a small model as `EVALUATION_MODEL`. If both pass,
   the default becomes the small model and DEC-200 is superseded; if not, the
   large model stays and the README and the cost report justify it as the
@@ -5449,8 +5452,10 @@ A decision can mix bases; then each part states its own.
 - Alternatives: our own `wrap_model_call` cache (misses the plan, rebuilds
   `structured_response`); LangChain's `SQLiteCache` (no TTL).
 - Code: `orchestration/llm_cache.py::ResponseCache`;
-  `orchestration/settings.py::load_cache_settings`; wired into the chat
-  models in T2
+  `orchestration/settings.py::load_cache_settings`;
+  `llm_client.py::get_chat_model` (`cache=`, a relative `CACHE_DIR` under
+  the repo root); `tests/conftest.py::_response_cache_off` (tests run with
+  the cache off, so a real-model test always reaches the model)
 
 ### DEC-261 With the breaker open, the call is tried once against the cache only
 - Date: 2026-12-09 · Area: Resilience and cost (Lab 4.3, technical) · Status: accepted

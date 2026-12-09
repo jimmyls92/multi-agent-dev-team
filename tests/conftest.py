@@ -170,6 +170,22 @@ def _temporary_run_logs(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _response_cache_off(tmp_path, monkeypatch):
+    """Turns the response cache off in every test (DEC-260).
+
+    A real-model test must reach the model: an answer replayed from an
+    earlier run would pass it without new evidence (C3.4, DEC-256). The
+    cache tests build their own cache in ``tmp_path``.
+
+    Args:
+        tmp_path: Pytest's per-test temporary directory.
+        monkeypatch: Pytest's monkeypatch fixture.
+    """
+    monkeypatch.setenv("CACHE_TTL", "0")
+    monkeypatch.setenv("CACHE_DIR", str(tmp_path / "llm_cache"))
+
+
+@pytest.fixture(autouse=True)
 def _no_langsmith_tracing(monkeypatch):
     """Switches LangSmith tracing off in every test, whatever the developer's ``.env`` says.
 

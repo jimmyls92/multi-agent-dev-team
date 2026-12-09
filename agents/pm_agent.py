@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from agents.llm_helpers import PYTHON_ENVIRONMENT, structured_call
 from llm_client import get_chat_model
 from orchestration.node_guard import guard_node
+from orchestration.settings import DEFAULT_PM_MODEL, load_role_models  # noqa: F401 (re-exported)
 from orchestration.state import (
     NonEmptyStr,
     ProjectSpec,
@@ -30,7 +31,6 @@ from orchestration.state import (
     TaskState,
 )
 
-DEFAULT_PM_MODEL = "openai/gpt-5.4"  # DEC-086, DEC-093
 MAX_TASKS = 8  # C2.4
 MIN_TASKS = 2  # C2.1, DEC-081
 
@@ -359,7 +359,7 @@ def make_pm_node(model: BaseChatModel | None = None) -> Callable[[ProjectState],
             Update with ``spec``, ``tasks``, ``progress`` and ``error``.
         """
         progress = ["PM Agent: analysing requirement."]
-        pm_model = model or get_chat_model(os.getenv("PM_MODEL", DEFAULT_PM_MODEL))
+        pm_model = model or get_chat_model(load_role_models(os.environ).pm)  # C4.5
         spec = _build_spec(state.requirement, pm_model)
         progress.append("PM Agent: spec complete — decomposing into tasks.")
         planned = _build_tasks(spec, pm_model)

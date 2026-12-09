@@ -19,8 +19,6 @@ has any bug (DEC-201), puts the best version back on disk and sends it.
 
 Attributes:
     EVALUATION_ATTEMPTS: Model calls allowed for one evaluation (DEC-171).
-    EVALUATION_MODEL: Model of the evaluation call, from the
-        ``EVALUATION_MODEL`` environment variable (DEC-200).
     RUBRIC_ITEMS: The fixed items E1-E11 and what each checks.
     EVALUATION_SYSTEM_PROMPT: Instructions for the evaluation call.
 
@@ -55,6 +53,7 @@ from agents.coder_agent import (
 from agents.llm_helpers import PYTHON_ENVIRONMENT, structured_call
 from orchestration.a2a import A2AMessage, send
 from orchestration.node_guard import guard_node
+from orchestration.settings import load_role_models
 # DEC-196: the bug models live in the state; re-exported for existing imports.
 from orchestration.state import (
     KIND_SEVERITY,
@@ -87,8 +86,6 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 EVALUATION_ATTEMPTS = 2  # DEC-171: one corrective retry
-# DEC-200: the small model left bug verdicts without a diagnosis; a larger one judges.
-EVALUATION_MODEL = os.getenv("EVALUATION_MODEL", "openai/gpt-5.4")
 
 RUBRIC_ITEMS: dict[str, str] = {
     "E1": "empty input: empty collections, empty strings, no elements",
@@ -589,6 +586,19 @@ def _reviewed_task(state: ProjectState) -> TaskState | str:
     return current[0]
 
 
+def evaluation_model() -> BaseChatModel:
+    """Returns the self-evaluation's configured chat model (``EVALUATION_MODEL``).
+
+    Built through the Coder's ``get_chat_model`` (DEC-193); the id is read on
+    every call (DEC-190). The default is the larger model of DEC-200, measured
+    against the small one in DEC-256.
+
+    Returns:
+        The shared chat model for the evaluation's model id.
+    """
+    return coder_agent.get_chat_model(load_role_models(os.environ).evaluation)
+
+
 def make_reflect_node(
     model: BaseChatModel | None = None,
 ) -> Callable[[ProjectState, Runtime[CoderRunContext]], dict]:
@@ -597,7 +607,7 @@ def make_reflect_node(
     Args:
         model: Chat model of the Coder, also used for the evaluation when
             given (tests). None uses the Coder's configured model for the
-            improvement passes and ``EVALUATION_MODEL`` for the evaluation,
+            improvement passes and ``evaluation_model()`` for the evaluation,
             both through the Coder's own ``get_chat_model`` (DEC-193,
             DEC-200).
 
@@ -633,8 +643,8 @@ def make_reflect_node(
         result, reflection = reflect_task(
             task, state.spec, list(state.code), runtime.context.window,
             model, settings.reflection_max_rounds,
-            # DEC-200: tests pass one fake for both; otherwise the larger evaluation model.
-            model or coder_agent.get_chat_model(EVALUATION_MODEL),
+            # DEC-200: tests pass one fake for both; otherwise the evaluation model.
+            model or evaluation_model(),
         )
         return _send_for_review(state, task, result, reflection, settings.qa_max_iterations)
 

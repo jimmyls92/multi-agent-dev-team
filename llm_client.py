@@ -14,11 +14,14 @@ Typical usage example:
 
 import os
 from functools import lru_cache
+from pathlib import Path
 
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 
-from orchestration.settings import load_llm_timeout
+from orchestration.llm_cache import ResponseCache
+from orchestration.settings import load_cache_settings, load_llm_timeout
+from orchestration.workspace import REPO_ROOT
 
 load_dotenv()
 
@@ -61,7 +64,10 @@ def get_chat_model(model: str) -> ChatOpenAI:
     timeout is read on every call, so a new value applies to the next run
     (DEC-166, DEC-190). The model is a parameter so each agent can use a
     different one (C4.5). The client makes no retries of its own: every
-    call is retried by ``call_resilient`` (C4.2, DEC-234).
+    call is retried by ``call_resilient`` (C4.2, DEC-234). The model
+    consults the response cache with ``CACHE_TTL`` and ``CACHE_DIR``, read
+    on every call too; a relative ``CACHE_DIR`` is under the repository
+    root, and ``CACHE_TTL=0`` turns the cache off (C4.5, DEC-260).
 
     Args:
         model: OpenRouter model id, for example ``"openai/gpt-4.1-mini"``.
@@ -71,18 +77,25 @@ def get_chat_model(model: str) -> ChatOpenAI:
 
     Raises:
         EnvironmentError: If OPENROUTER_API_KEY is not set in the environment.
-        ValueError: If LLM_TIMEOUT is not an integer of at least 1.
+        ValueError: If LLM_TIMEOUT is not an integer of at least 1, or
+            CACHE_TTL not an integer of at least 0.
     """
-    return _cached_model(model, load_llm_timeout(os.environ))
+    cache = load_cache_settings(os.environ)
+    folder = cache.folder if cache.folder.is_absolute() else REPO_ROOT / cache.folder
+    return _cached_model(model, load_llm_timeout(os.environ), cache.ttl, folder)
 
 
-@lru_cache(maxsize=None)  # DEC-190: one model object per model id and timeout
-def _cached_model(model: str, timeout: int) -> ChatOpenAI:
-    """Returns the chat model for a model id and a timeout, built once.
+# DEC-190, DEC-260: one model object per model id, timeout and cache settings
+@lru_cache(maxsize=None)
+def _cached_model(model: str, timeout: int, cache_ttl: int, cache_folder: Path) -> ChatOpenAI:
+    """Returns the chat model for a model id, a timeout and the cache settings, built once.
 
     Args:
         model: OpenRouter model id.
         timeout: Seconds each request may take.
+        cache_ttl: Seconds a cached answer stays fresh; 0 turns the cache
+            off (``cache=False``, so no global LangChain cache applies either).
+        cache_folder: Absolute folder of the response cache.
 
     Returns:
         The ``ChatOpenAI`` instance.
@@ -96,4 +109,5 @@ def _cached_model(model: str, timeout: int) -> ChatOpenAI:
         api_key=_require_api_key(),
         timeout=timeout,
         max_retries=0,  # DEC-234: call_resilient is the only retry layer
+        cache=ResponseCache(cache_folder, cache_ttl) if cache_ttl else False,  # DEC-260
     )
