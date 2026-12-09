@@ -8,6 +8,11 @@ with its parameters and bound tools. Each entry is one JSON file, named
 after a hash of the key, with the time it was saved. It is not the
 provider's KV cache, which shows up only as ``cached_tokens`` (DEC-262).
 
+With the breaker of a model open, ``cache_only`` lets a call be tried
+against the cache alone: a miss raises ``CacheMiss`` before any request
+leaves (DEC-261). ``count_hits`` tells the caller whether an answer came
+from the cache, so the breaker learns nothing from it (DEC-264).
+
 Typical usage example:
 
     settings = load_cache_settings(os.environ)
@@ -23,7 +28,9 @@ import logging
 import os
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +42,44 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 logger = logging.getLogger(__name__)
 
 wall_clock = time.time
+
+# DEC-261: set while a call may only be answered from the cache.
+_cache_only: ContextVar[bool] = ContextVar("cache_only", default=False)
+# DEC-264: the hit counter of the call in progress, if anyone counts.
+_hits: ContextVar[list[int] | None] = ContextVar("cache_hits", default=None)
+
+
+class CacheMiss(Exception):
+    """Raised by ``lookup`` on a miss inside ``cache_only``, before any request leaves."""
+
+
+@contextmanager
+def cache_only() -> Iterator[None]:
+    """Makes every cache miss inside the block raise ``CacheMiss`` (DEC-261).
+
+    Yields:
+        Nothing; the mode ends with the block.
+    """
+    token = _cache_only.set(True)
+    try:
+        yield
+    finally:
+        _cache_only.reset(token)
+
+
+@contextmanager
+def count_hits() -> Iterator[list[int]]:
+    """Counts the cache hits of the calls made inside the block (DEC-264).
+
+    Yields:
+        A one-item list; ``[0]`` is the number of hits so far.
+    """
+    hits = [0]
+    token = _hits.set(hits)
+    try:
+        yield hits
+    finally:
+        _hits.reset(token)
 
 
 class StoredGeneration(BaseModel):
@@ -96,6 +141,31 @@ class ResponseCache(BaseCache):
 
     def lookup(self, prompt: str, llm_string: str) -> list[Generation] | None:
         """Returns the stored answer of a request while it is fresh.
+
+        A hit is counted for ``count_hits``; a miss inside ``cache_only``
+        raises instead of letting the call reach the provider.
+
+        Args:
+            prompt: The serialised messages.
+            llm_string: The model and its parameters.
+
+        Returns:
+            The stored generations, or None on a miss.
+
+        Raises:
+            CacheMiss: On a miss inside ``cache_only`` (DEC-261).
+        """
+        found = self._fresh(prompt, llm_string)
+        if found is not None:
+            hits = _hits.get()
+            if hits is not None:
+                hits[0] += 1
+        elif _cache_only.get():
+            raise CacheMiss("no fresh answer in the response cache")
+        return found
+
+    def _fresh(self, prompt: str, llm_string: str) -> list[Generation] | None:
+        """Returns the stored answer of a request when its entry is fresh.
 
         An entry is fresh when its age is between 0 and ``ttl`` seconds; a
         save time in the future counts as expired. A file that does not

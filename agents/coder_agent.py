@@ -58,7 +58,7 @@ from agents.llm_helpers import PYTHON_ENVIRONMENT
 from llm_client import get_chat_model
 from memory import SlidingWindowBuffer, build_context, store_memory, store_outcome
 from orchestration.a2a import A2AMessage, inbox, payload_model, send
-from orchestration.error_handling import call_resilient, classify_error, model_key, resilient_model_call
+from orchestration.error_handling import call_model, classify_error, resilient_model_call
 from orchestration.node_guard import guard_node
 from orchestration.settings import RunSettings, load_role_models, load_run_settings
 from orchestration.state import (
@@ -590,7 +590,7 @@ def make_plan(task: str, window: SlidingWindowBuffer, model: BaseChatModel | Non
     chat_model = model or coder_model()
     planner = chat_model.with_structured_output(Plan, method="function_calling")
     prompt = convert_to_messages(messages)
-    plan = call_resilient(model_key(chat_model), lambda: planner.invoke(prompt))  # DEC-233
+    plan = call_model(chat_model, lambda: planner.invoke(prompt))  # DEC-233, DEC-261
     logger.info("Plan:\n%s", plan.render())
     return plan
 

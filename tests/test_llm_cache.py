@@ -25,7 +25,13 @@ from agents.llm_helpers import structured_call
 from agents.qa_agent import load_qa_settings
 from memory import SlidingWindowBuffer
 from orchestration import llm_cache
-from orchestration.error_handling import call_resilient
+from orchestration.error_handling import (
+    FAILURE_THRESHOLD,
+    StructuredError,
+    call_model,
+    call_resilient,
+    current_resilience,
+)
 from orchestration.llm_cache import ResponseCache
 from orchestration.settings import RoleModels, load_cache_settings, load_role_models
 from orchestration.state import ProjectState
@@ -325,3 +331,102 @@ def test_ac_4_3_9_agents_ask_for_their_role_model(isolated_run, monkeypatch):
 
     assert asked == ["vendor/pm", "vendor/coder", "vendor/evaluation"]
     assert qa.model == "vendor/qa"
+
+
+def _open_breaker(key: str = "fake-model"):
+    """Opens the breaker of a key in the default run context and returns it.
+
+    Args:
+        key: The model id.
+
+    Returns:
+        The breaker, open, with its cool-down just started.
+    """
+    breaker = current_resilience().breaker(key)
+    for _ in range(FAILURE_THRESHOLD):
+        breaker.record_failure("transient", "provider down")
+    assert breaker.state == "open"
+    return breaker
+
+
+def test_ac_4_3_11_open_breaker_returns_cache(tmp_path, clock, caplog):
+    cache = ResponseCache(tmp_path / "cache", ttl=60)
+    structured_call(_model(cache, [tool_call_reply("Answer", {"value": 7})]), Answer, "Answer.", "Value?")
+    breaker = _open_breaker()
+    again = _model(cache, [])
+
+    with caplog.at_level(logging.WARNING):
+        result = structured_call(again, Answer, "Answer.", "Value?")
+
+    assert result == Answer(value=7)
+    assert again.calls == []
+    assert breaker.state == "open"
+    assert breaker.failures == 0
+    assert any("answered from the response cache" in r.getMessage() for r in caplog.records)
+
+
+def test_ac_4_3_11_open_breaker_plan_from_cache(isolated_run, tmp_path, clock):
+    cache = ResponseCache(tmp_path / "cache", ttl=60)
+    plan = make_plan("Print hello.", SlidingWindowBuffer(), _model(cache, successful_task()[:1]))
+    _open_breaker()
+    again = _model(cache, [])
+
+    assert make_plan("Print hello.", SlidingWindowBuffer(), again) == plan
+    assert again.calls == []
+
+
+@pytest.mark.parametrize("entry", ["none", "expired"])
+def test_ac_4_3_12_open_breaker_without_entry(tmp_path, clock, entry):
+    cache = ResponseCache(tmp_path / "cache", ttl=60)
+    if entry == "expired":
+        structured_call(_model(cache, [tool_call_reply("Answer", {"value": 7})]), Answer, "Answer.", "Value?")
+        clock[0] += 61
+    files = {path: path.read_text(encoding="utf-8") for path in _entries(tmp_path / "cache")}
+    _open_breaker()
+    again = _model(cache, [])
+
+    with pytest.raises(StructuredError) as raised:
+        structured_call(again, Answer, "Answer.", "Value?")
+
+    assert raised.value.error_class == "circuit_open"
+    assert again.calls == []
+    assert {path: path.read_text(encoding="utf-8") for path in _entries(tmp_path / "cache")} == files
+
+
+def test_ac_4_3_12_open_breaker_plan_without_entry(isolated_run, tmp_path, clock):
+    _open_breaker()
+    model = _model(ResponseCache(tmp_path / "cache", ttl=60), [])
+
+    with pytest.raises(StructuredError) as raised:
+        make_plan("Print hello.", SlidingWindowBuffer(), model)
+
+    assert raised.value.error_class == "circuit_open"
+    assert model.calls == []
+
+
+def test_ac_4_3_12_cache_off_never_tries(tmp_path, clock):
+    _open_breaker()
+    model = _model(False, [AIMessage("from the network")])
+
+    with pytest.raises(StructuredError):
+        call_model(model, lambda: model.invoke("hi"))
+
+    assert model.calls == []
+
+
+def test_dec_264_hit_tells_the_breaker_nothing(tmp_path, clock):
+    cache = ResponseCache(tmp_path / "cache", ttl=60)
+    model = _model(cache, [AIMessage("first")])
+    call_model(model, lambda: model.invoke("hi"))
+    breaker = current_resilience().breaker("fake-model")
+    breaker.record_failure("transient", "provider down")
+    breaker.record_failure("transient", "provider down")
+
+    call_model(model, lambda: model.invoke("hi"))
+    assert breaker.failures == 2
+
+    breaker.record_failure("transient", "provider down")
+    breaker.clock = lambda: breaker.opened_at + breaker.cooldown  # the cool-down is over
+    call_model(model, lambda: model.invoke("hi"))
+    assert breaker.state == "half_open"
+    assert len(model.calls) == 1

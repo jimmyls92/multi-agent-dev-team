@@ -44,6 +44,7 @@ from langchain.agents.middleware import ModelRequest, wrap_model_call
 from mcp.shared.exceptions import McpError
 
 from llm_client import MissingApiKeyError
+from orchestration.llm_cache import CacheMiss, ResponseCache, cache_only, count_hits
 from orchestration.settings import RunSettings, load_run_settings
 from orchestration.usage import count_retry
 
@@ -484,9 +485,17 @@ class _Attempts:
         count_retry()  # DEC-225
         return wait
 
-    def succeeded(self) -> None:
-        """Tells the breaker the call answered."""
-        if self.breaker is not None:
+    def succeeded(self, from_cache: bool = False) -> None:
+        """Tells the breaker the call answered, unless the answer came from the cache.
+
+        A cached answer says nothing about the provider: a half-open
+        breaker keeps its probe for the next real call, and a closed one
+        keeps its failure count (DEC-264).
+
+        Args:
+            from_cache: Whether the response cache gave the answer.
+        """
+        if self.breaker is not None and not from_cache:
             self.breaker.record_success()
 
 
@@ -523,11 +532,12 @@ def call_resilient(
     while True:
         attempts.check_time()
         try:
-            result = call()
+            with count_hits() as hits:
+                result = call()
         except Exception as error:
             attempts.context.sleep(attempts.failed(error))
         else:
-            attempts.succeeded()
+            attempts.succeeded(from_cache=hits[0] > 0)  # DEC-264
             return result
 
 
@@ -605,12 +615,50 @@ def model_key(model: object) -> str:
     return type(model).__name__
 
 
+def call_model(model: object, call: Callable[[], T]) -> T:
+    """Returns the result of one model call: ``call_resilient``, then the cache when the circuit is open.
+
+    While the model's breaker is open, the call is tried once more against
+    the response cache alone: a fresh answer is returned with a WARNING; a
+    miss raises inside the cache, before any request leaves, and the
+    ``circuit_open`` error is raised (C4.3, DEC-223, DEC-261). A model
+    without our cache (``CACHE_TTL=0``) is never tried, since its call would
+    reach the provider. The breaker learns nothing from this try.
+
+    Args:
+        model: The chat model the call uses; its ``cache`` is checked.
+        call: The call itself, without arguments.
+
+    Returns:
+        What ``call`` returns.
+
+    Raises:
+        StructuredError: As ``call_resilient``; with class ``circuit_open``
+            when the circuit is open and the cache has no fresh answer.
+    """
+    key = model_key(model)
+    try:
+        return call_resilient(key, call)
+    except StructuredError as error:
+        cache = getattr(model, "cache", None)
+        if error.error_class != "circuit_open" or not isinstance(cache, ResponseCache) or cache.ttl == 0:
+            raise
+        try:
+            with cache_only():
+                result = call()
+        except CacheMiss:
+            raise error from None
+        logger.warning("%s: circuit open; answered from the response cache", key)
+        return result
+
+
 @wrap_model_call
 def resilient_model_call(request: ModelRequest, handler: Callable[[ModelRequest], T]) -> T:
-    """Runs one model call of a ``create_agent`` through ``call_resilient`` (DEC-233).
+    """Runs one model call of a ``create_agent`` through ``call_model`` (DEC-233, DEC-261).
 
     Only the model call is repeated, never the agent loop, and the call
-    limit counts answered calls only (AC-4.2-17).
+    limit counts answered calls only (AC-4.2-17). With the circuit open, a
+    fresh cached answer is returned.
 
     Args:
         request: The model request.
@@ -622,4 +670,4 @@ def resilient_model_call(request: ModelRequest, handler: Callable[[ModelRequest]
     Raises:
         StructuredError: When the call fails for good.
     """
-    return call_resilient(model_key(request.model), lambda: handler(request))
+    return call_model(request.model, lambda: handler(request))

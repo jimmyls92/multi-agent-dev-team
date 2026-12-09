@@ -292,7 +292,7 @@ Task status: todo | map | in progress | review | done
   file per entry, written atomically; fresh means age in `[0, ttl]`, so a
   save time in the future is expired; `CACHE_TTL=0` neither reads nor writes.
 
-### T2 — The agents use the cache · review
+### T2 — The agents use the cache · done
 
 - **Covers:** AC-4.3-7, AC-4.3-8, AC-4.3-9
 - **Map** (approved 2026-12-09):
@@ -316,9 +316,23 @@ Task status: todo | map | in progress | review | done
   importable from their agents. Until T4 a hit still reports the original
   call's tokens in the cost report.
 
-### T3 — Open breaker returns a fresh entry · todo
+### T3 — Open breaker returns a fresh entry · review
 
-- **Covers:** AC-4.3-11, AC-4.3-12
+- **Covers:** AC-4.3-11, AC-4.3-12; DEC-264
+- **Map** (approved 2026-12-09):
+  - Files: `orchestration/llm_cache.py`, `orchestration/error_handling.py`,
+    `agents/coder_agent.py`, `tests/test_llm_cache.py` (all modified)
+  - `call_model(model, call)` — `call_resilient` for model calls; on
+    `circuit_open`, one try against the cache alone
+  - `cache_only()`, `CacheMiss` — a miss raises inside `lookup`, before any
+    request leaves; `count_hits()` — the hits of the call in progress
+- **Run it yourself:** `pytest -q tests/test_llm_cache.py -k "4_3_11 or 4_3_12 or dec_264"`
+- **Review notes:** found while mapping: a hit after the breaker's permission
+  closed a half-open breaker without probing the provider and reset a
+  closed one's count; a hit now tells the breaker nothing (DEC-264, extra
+  test `test_dec_264_hit_tells_the_breaker_nothing`). The plan call and the
+  `create_agent` middleware share `call_model`; tools and MCP keep
+  `call_resilient` without a cache.
 
 ### T4 — Hits counted apart from the KV cache · todo
 

@@ -5472,8 +5472,14 @@ A decision can mix bases; then each part states its own.
   network. Mostly the PM and the QA benefit: the Coder's prompt carries
   memories from Chroma that change from run to run.
 - Alternatives: only the structured error (meets C4.3 alone, but drops part
-  of DEC-223).
-- Code: pending (Lab 4.3)
+  of DEC-223); look the cache up before the breaker on every call (every
+  normal miss would leave an errored `CacheMiss` run in the trace).
+- Code: `orchestration/error_handling.py::call_model` (used by
+  `resilient_model_call` and `agents/coder_agent.py::make_plan`);
+  `orchestration/llm_cache.py::cache_only`, `CacheMiss`. A model without our
+  cache (`CACHE_TTL=0`) is never tried, since its call would reach the
+  provider; a miss in this mode leaves one errored `CacheMiss` run in
+  LangSmith.
 
 ### DEC-262 Our cache hits are named apart from the provider's KV cache
 - Date: 2026-12-09 · Area: Cost and observability (Lab 4.3, technical) · Status: accepted
@@ -5509,3 +5515,20 @@ A decision can mix bases; then each part states its own.
   three outputs.
 - Alternatives: a tracing context in the guard (DEC-230's first idea).
 - Code: pending (Lab 4.3)
+
+### DEC-264 A cached answer tells the breaker nothing
+- Date: 2026-12-09 · Area: Resilience and cost (Lab 4.3, T3) · Status: accepted
+- Basis: Preferred; refines DEC-229 and DEC-226
+- Context: LangChain consults the cache inside the model call, after the
+  breaker has let the call through. A hit was a successful call: it closed
+  a half-open breaker without the provider being probed, and reset the
+  failure count of a closed one while the provider could still be down.
+- Decision: `call_resilient` counts the cache hits of each attempt
+  (`llm_cache.count_hits`); a call answered from the cache does not call
+  `record_success`. A half-open breaker stays half-open and the next real
+  call is its probe; a closed one keeps its count.
+- Why: the breaker measures the health of the provider (DEC-229), and a
+  cached answer never reached it.
+- Alternatives: let a hit count as a success (a probe that never probed).
+- Code: `orchestration/error_handling.py::_Attempts.succeeded`,
+  `call_resilient`; `orchestration/llm_cache.py::count_hits`
