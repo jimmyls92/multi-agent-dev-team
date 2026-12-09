@@ -293,7 +293,7 @@ def test_ac_2_1_14_failure_in_state(caplog):
 
 
 @pytest.mark.parametrize(
-    ("env_value", "expected"), [("some/model", "some/model"), (None, "openai/gpt-5.4")]
+    ("env_value", "expected"), [("some/model", "some/model"), (None, "openai/gpt-5.4-mini")]
 )
 def test_ac_2_1_15_uses_pm_model(monkeypatch, env_value, expected):
     requested = []

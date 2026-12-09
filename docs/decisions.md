@@ -1768,7 +1768,7 @@ A decision can mix bases; then each part states its own.
 - Code: `agents/pm_agent.py` — `_build_tasks`, `_merge`
 
 ### DEC-086 The PM uses a more capable model than the Coder
-- Date: 2026-11-09 · Area: PM Agent (Lab 2.1) · Status: accepted
+- Date: 2026-11-09 · Area: PM Agent (Lab 2.1) · Status: superseded by DEC-266
 - Basis: Required (C4.5: large model for the PM, small/fast for Coder and
   QA); doing it now — Preferred
 - Context: every agent uses `LLM_MODEL` (`openai/gpt-4.1-mini`). The PM
@@ -1901,7 +1901,7 @@ A decision can mix bases; then each part states its own.
 - Code: `agents/pm_agent.py` — `consolidate_tasks`, `_group_sizes`, `_merge`
 
 ### DEC-093 PM model: `openai/gpt-4.1` through `PM_MODEL`
-- Date: 2026-11-09 · Area: PM Agent (Lab 2.1) · Status: accepted
+- Date: 2026-11-09 · Area: PM Agent (Lab 2.1) · Status: superseded by DEC-266
 - Basis: Preferred (implements DEC-086)
 - Context: the Coder uses `LLM_MODEL` (`openai/gpt-4.1-mini`).
 - Decision: the PM reads `PM_MODEL`, default `openai/gpt-4.1`. The Coder
@@ -4181,7 +4181,7 @@ A decision can mix bases; then each part states its own.
 - Code: `docs/evidence/lab_3_3/` (logs and their index)
 
 ### DEC-200 The self-evaluation fills one required field per item and uses a larger model
-- Date: 2026-11-21 · Area: Coder self-reflection (Lab 3.3) · Status: accepted
+- Date: 2026-11-21 · Area: Coder self-reflection (Lab 3.3) · Status: accepted; the larger model superseded by DEC-268
 - Basis: Preferred (C3.4 needs the critique to happen in real runs);
   supersedes the list form of DEC-193 and, for the evaluation only,
   DEC-193's use of the Coder's model
@@ -5377,7 +5377,8 @@ A decision can mix bases; then each part states its own.
   of 2-3 real runs; closes IMP-024 either way.
 - Alternatives: keep the large model and only justify it (the C4.5 risk
   stays).
-- Code: pending (Lab 4.3)
+- Code: measured in T6, see DEC-268; `orchestration/settings.py` —
+  `DEFAULT_EVALUATION_MODEL`
 
 ### DEC-257 An open breaker never returns an expired cache entry
 - Date: 2026-12-09 · Area: Resilience and cost (Lab 4.3) · Status: accepted
@@ -5558,3 +5559,41 @@ A decision can mix bases; then each part states its own.
 - Alternatives: let a hit count as a success (a probe that never probed).
 - Code: `orchestration/error_handling.py::_Attempts.succeeded`,
   `call_resilient`; `orchestration/llm_cache.py::count_hits`
+### DEC-266 The PM defaults to the small model `openai/gpt-5.4-mini`
+- Date: 2026-12-09 · Area: Cost and models (Lab 4.3, T6) · Status: accepted
+- Basis: Preferred — the user's call; supersedes DEC-086 and DEC-093.
+  Risk to C4.5, whose Met asks for a larger model for the PM
+- Context: the live runs of T6 failed at the PM's first call: the
+  guardrail of the user's OpenRouter organization lets only
+  `openai/gpt-5.4-mini` and `anthropic/claude-haiku-5.5` through;
+  `openai/gpt-5.4`, `openai/gpt-5.5`, `openai/gpt-4.1` and
+  `anthropic/claude-sonnet-5.5` answer 404 "Model blocked by guardrail".
+- Decision: `DEFAULT_PM_MODEL` and `.env.example` use `openai/gpt-5.4-mini`;
+  `PM_MODEL` still overrides it.
+- Why: the user chose the default the account can run over a default it
+  cannot. Whether the Coder and the QA move to `anthropic/claude-haiku-5.5`,
+  to keep the PM on the larger of the allowed models, is to be decided.
+- Alternatives: keep `openai/gpt-5.4` as the default and pass the small
+  model only in local runs (keeps C4.5's role allocation; recommended and
+  declined); open the guardrail to a larger model.
+- Revisit when: the guardrail allows a larger model, or before the Module 4
+  delivery (C4.5).
+- Code: `orchestration/settings.py` — `DEFAULT_PM_MODEL`; `.env.example`
+
+### DEC-268 The self-evaluation defaults to the small model `openai/gpt-5.4-mini`
+- Date: 2026-12-09 · Area: Coder self-reflection (Lab 4.3, T6) · Status: accepted
+- Basis: Required (C4.5: small, fast models for the Coder); supersedes the
+  larger evaluation model of DEC-200 (its one field per item stays)
+- Context: DEC-256 asked to measure the self-evaluation with a small model.
+  With `EVALUATION_MODEL=openai/gpt-5.4-mini`, the planted-bug test
+  AC-3.3-41 passed 5 of 5 (the `reverse` bug critiqued as High every time,
+  v1 sent with no High or Medium), and the linked-list demo ended `success`
+  with every evaluation valid; no "critique unavailable" in any run
+  (`docs/evidence/lab_4_3/evaluation_model.md`). The small model of DEC-200
+  (`gpt-4.1-mini`) failed about 1 call in 6.
+- Decision: `DEFAULT_EVALUATION_MODEL` and `.env.example` use
+  `openai/gpt-5.4-mini`; `EVALUATION_MODEL` still overrides it.
+- Why: no large model is left in the Coder's path, and the measurement shows
+  the critique still happens.
+- Alternatives: keep `openai/gpt-5.4` and justify it as the critic call.
+- Code: `orchestration/settings.py` — `DEFAULT_EVALUATION_MODEL`; `.env.example`

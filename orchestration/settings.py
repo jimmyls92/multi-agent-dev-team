@@ -130,9 +130,10 @@ def load_cache_settings(env: Mapping[str, str]) -> CacheSettings:
     )
 
 
-DEFAULT_PM_MODEL = "openai/gpt-5.4"  # C4.5: larger model for the PM (DEC-086, DEC-093)
+# DEC-266: the account's guardrail allows only small models; C4.5 asks for a larger PM model.
+DEFAULT_PM_MODEL = "openai/gpt-5.4-mini"
 DEFAULT_CODER_MODEL = "openai/gpt-5.4-mini"  # C4.5: small, fast model
-DEFAULT_EVALUATION_MODEL = "openai/gpt-5.4"  # DEC-200; measured with the small one in DEC-256
+DEFAULT_EVALUATION_MODEL = "openai/gpt-5.4-mini"  # C4.5: small model, measured in DEC-256 (DEC-268)
 DEFAULT_QA_MODEL = "anthropic/claude-haiku-5.5"  # C4.5: small, fast model (DEC-150)
 
 

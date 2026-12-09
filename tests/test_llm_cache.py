@@ -284,9 +284,9 @@ def test_ac_4_3_9_role_models_defaults():
     roles = load_role_models({})
 
     assert roles == RoleModels(
-        pm="openai/gpt-5.4",
+        pm="openai/gpt-5.4-mini",
         coder="openai/gpt-5.4-mini",
-        evaluation="openai/gpt-5.4",
+        evaluation="openai/gpt-5.4-mini",
         qa="anthropic/claude-haiku-5.5",
     )
     example = Path(".env.example").read_text(encoding="utf-8")

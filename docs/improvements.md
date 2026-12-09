@@ -308,7 +308,7 @@ each idea has a stable ID (`IMP-NNN`, never reused).
   cost.
 
 ### IMP-024 A smaller model for the Coder's self-evaluation
-- Status: planned (Module 4)
+- Status: done (Lab 4.3, DEC-268: the small model passed the measurement)
 - Area: Coder self-reflection (Lab 3.3)
 - Why: `EVALUATION_MODEL` defaulted to `openai/gpt-4.1` (now `openai/gpt-5.4`), a large model, in
   the Coder's path, while C4.5 asks for small, fast models for the Coder

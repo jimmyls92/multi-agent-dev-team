@@ -107,6 +107,7 @@ Tests aplazados por decisión del usuario (como tarde en C4.7; proponer y aproba
 - **Coder** (modelo falso): (a) **prioritario**, un modelo que solo da texto para en 10 con `max_iterations` (fija el orden de DEC-079); (b) uno que llama a tools sin terminar para en 10; (c) argumentos inválidos no ejecutan la tool (DEC-076); (d) `CoderResult` desde mensajes inventados (DEC-078).
 
 Otros:
+- **C4.5 en riesgo (DEC-266):** el PM usa por defecto `openai/gpt-5.4-mini` porque el guardrail de OpenRouter de la cuenta solo deja pasar modelos pequeños; C4.5 pide un modelo más grande para el PM. Decidir antes de entregar el Módulo 4: abrir el guardrail o bajar Coder/QA a `anthropic/claude-haiku-5.5`.
 - **Módulo 4 (C4.8):** fijar las versiones de `requirements.txt` (ahora sin fijar; una instalación desde cero trae versiones no probadas, p. ej. langchain 1.5.2 frente a la 1.4.9 probada).
 - README del Lab 3.1 (T4 de `docs/specs/lab_3_1_mcp_server.md`): aplazado por decisión del usuario hasta justo antes de la entrega del Módulo 3.
 - Mejoras de memoria IMP-001..IMP-005 en `idea`. "Jev" (IMP-003, IMP-004): modelo que el usuario explicará más adelante.
