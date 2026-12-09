@@ -11,7 +11,8 @@
 - **Decisions:** DEC-224, DEC-230 (product, Module 4 batch); DEC-256..DEC-259
   (product, this lab); DEC-260..DEC-263 (technical); DEC-264..DEC-269
   (found while building: breaker and cache, Monitoring, PM model, test tasks,
-  evaluation model, retries and the cache). Also DEC-200 (large
+  evaluation model, retries and the cache); DEC-270..DEC-272 (review R1:
+  larger PM model again, cache cleanup, cache settings at the start). Also DEC-200 (large
   evaluation model), DEC-216 (`cached_tokens`), DEC-223 (open circuit),
   DEC-233 (resilient model call). Backlog folded in: IMP-024 (smaller model
   for the self-evaluation). Not in this spec: the provisional decisions that
@@ -84,13 +85,16 @@ Tests in `tests/test_llm_cache.py`.
 #### AC-4.3-4 — `CACHE_TTL=0` turns the cache off; bad values stop the start
 
 - **Origin:** C4.5, ours (DEC-224)
-- **Verify:** unit — `test_ac_4_3_4_ttl_setting`
+- **Verify:** unit — `test_ac_4_3_4_ttl_zero_turns_cache_off`,
+  `_ttl_setting_default_and_folder`, `_bad_ttl_stops_the_start`,
+  `_bad_ttl_stops_the_run_before_any_call` (R1, DEC-272)
 - **Given** `CACHE_TTL=0`, then the variable unset, then `-1` and `abc`
 - **When** the settings are loaded and, with `0`, the same request is made
-  twice
+  twice; and a run starts with `-1` or `abc`
 - **Then** with `0` the fake is called twice and nothing is written; unset
   gives 3600; `-1` and `abc` raise the same settings error as the other run
-  settings, naming `CACHE_TTL`
+  settings, naming `CACHE_TTL`, and the run ends with `Settings: ...` before
+  any model call
 
 #### AC-4.3-5 — A broken entry is a miss, never a failure
 
@@ -141,8 +145,9 @@ Tests in `tests/test_llm_cache.py`.
   `EVALUATION_MODEL`, then one with each set
 - **When** each agent resolves its model id
 - **Then** the defaults are the ones in `.env.example` and the README table
-  (PM larger, Coder and QA smaller), and each variable overrides its own
-  agent only
+  (PM larger, Coder and QA smaller: the PM's prompt price in
+  `docs/rates.json` is above the others', DEC-270), and each variable
+  overrides its own agent only
 
 #### AC-4.3-10 — The self-evaluation is measured with the small model
 
@@ -178,14 +183,15 @@ Tests in `tests/test_llm_cache.py`.
 - **When** the request goes through `resilient_model_call` (and, in a third
   case, the Coder's plan call)
 - **Then** a `StructuredError` with class `circuit_open` is raised, the fake
-  is not called and no file changes
+  is not called and nothing is stored (an expired entry is deleted, DEC-271)
 
 ### Hits are visible and apart from the KV cache (DEC-262)
 
 #### AC-4.3-13 — A hit costs 0 and is counted apart
 
 - **Origin:** C4.4, C4.5
-- **Verify:** unit — `tests/test_usage.py::test_ac_4_3_13_hit_counted_apart`
+- **Verify:** unit — `tests/test_usage.py::test_ac_4_3_13_hit_counted_apart`,
+  `tests/test_tracing.py::test_ac_4_3_13_hits_in_the_pm_span` (R1)
 - **Given** a run of the team graph with fakes where the PM's two calls are
   hits and the rest are not
 - **When** the run ends
@@ -267,11 +273,33 @@ Moved to the backlog as IMP-035 (DEC-265): no criterion asks for it.
 
 - **Origin:** ours (DEC-269), regression C3.3 (DEC-169)
 - **Verify:** unit — `tests/test_llm_cache.py::test_ac_4_3_21_fresh_answers_skip_and_replace_the_entry`,
-  `test_ac_4_3_21_qa_retry_asks_the_model_again`
+  `test_ac_4_3_21_qa_retry_asks_the_model_again` (calls the model from a
+  worker thread, as `run_qa` does)
 - **Given** a fresh cache entry with an answer the QA could not use
 - **When** the QA tries once more on the same code
 - **Then** the model is called again, the new answer replaces the entry, and
   the task is approved with that answer
+
+#### AC-4.3-22 — Expired entries and half-written files are removed (R1)
+
+- **Origin:** ours (DEC-271)
+- **Verify:** unit — `test_ac_4_3_22_expired_entry_removed_on_lookup`,
+  `test_ac_4_3_22_clear_removes_leftover_temporary_files`
+- **Given** an expired entry and a fresh one; then a folder with an entry, a
+  `.tmp` file and another file
+- **When** the expired request is looked up (cache only, so nothing new is
+  written); then `clear` is called
+- **Then** the expired entry is gone and the fresh one still answers; `clear`
+  removes the entry and the `.tmp` file and keeps the other file
+
+#### AC-4.3-23 — The run states the cache at the start (R1)
+
+- **Origin:** ours (DEC-272), C4.2/C4.3 forced-failure checks
+- **Verify:** unit — `test_ac_4_3_23_run_states_the_cache_at_start`
+- **Given** `CACHE_TTL=0`, then `CACHE_TTL=120` with `CACHE_DIR=my_cache`
+- **When** a run starts
+- **Then** its progress notes and INFO log have `Response cache: off
+  (CACHE_TTL=0).`, then `Response cache: on, TTL 120 s, folder my_cache.`
 
 #### AC-4.3-19 — The README says what is built
 
@@ -386,7 +414,39 @@ Task status: todo | map | in progress | review | done
 
 - **Covers:** AC-4.3-19
 
+### R1 — Fixes from the independent review · review
+
+- **Covers:** AC-4.3-4, AC-4.3-9, AC-4.3-12, AC-4.3-13, AC-4.3-19,
+  AC-4.3-21, AC-4.3-22, AC-4.3-23
+- **Map** (approved 2026-12-09):
+  - Files: `orchestration/settings.py`, `.env.example`,
+    `orchestration/graph.py`, `orchestration/llm_cache.py`,
+    `agents/coder_reflection.py`, `README.md`, `tests/test_llm_cache.py`,
+    `tests/test_tracing.py`, `tests/test_pm_agent.py` (all modified)
+  - `DEFAULT_PM_MODEL` back to `openai/gpt-5.4` (DEC-270)
+  - `cache_note(settings)`; `run` validates the cache settings with the run
+    settings and states them (DEC-272)
+  - `ResponseCache` deletes an expired entry on lookup; `clear` removes
+    `.tmp` files (DEC-271)
+- **Run it yourself:** `pytest -q tests/test_llm_cache.py tests/test_tracing.py`
+
 ## Independent review
 
-- **Date:**
-- **Findings and triage:** fix (→ task R1) | discard (reason) | backlog (IMP-NNN)
+- **Date:** 2026-12-09
+- **Findings and triage:**
+  1. Blocker: the PM shared the Coder's small model by default, so C4.5
+     would be Not Yet, and the AC-4.3-9 test asserted it → fix (R1, DEC-270)
+  2. With the cache on, a forced failure on a repeated requirement is
+     answered from the cache → fix (R1: README advice and start note,
+     DEC-272)
+  3. README lines and a docstring still said "larger model" for the PM and
+     the evaluation → fix (R1)
+  4. The spec has no criterion for "covered by tests" → fix in docs (R1:
+     README C2.1, DEC-267)
+  5. A bad `CACHE_TTL` failed inside the PM, not at the start → fix (R1,
+     DEC-272)
+  6. Expired entries and `.tmp` files are never deleted → fix (R1, DEC-271)
+  7. Weak tests: AC-4.3-13 read no span, AC-4.3-21 skipped the worker
+     thread → fix (R1)
+  8. Docker must exclude `.llm_cache/` and `.env` → Lab 4.4 (CLAUDE.md
+     pending list)
