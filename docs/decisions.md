@@ -515,7 +515,9 @@ A decision can mix bases; then each part states its own.
 - Code: implemented by DEC-031 — `agents/coder_agent.py` — `chat()`
 
 ### DEC-029 An empty LLM reply counts as a failed turn
-- Date: 2026-10-31 · Area: Coder Agent (Lab 1.1) · Status: accepted (refined by DEC-060)
+- Date: 2026-10-31 · Area: Coder Agent (Lab 1.1) · Status: superseded by DEC-069
+  (with `create_agent` a text reply without a tool call is nudged by
+  `require_tool_call` and ends at the call limit; noted in Lab 4.4, AC-4.4-5)
 - Basis: Preferred
 - Context: the API can return `None` or blank content.
 - Decision: an empty or `None` reply is treated as a failure: same path as

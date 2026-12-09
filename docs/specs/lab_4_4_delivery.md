@@ -72,21 +72,24 @@ Chroma (DEC-006).
 
 - **Origin:** C1.2 (DEC-031)
 - **Verify:** unit — `test_ac_4_4_4_current_input_not_retrieved`
-- **Given** a stored past memory and a new input identical in meaning
-- **When** the context of the turn is built
+- **Given** a stored past memory, and the current input already stored, as
+  `run_agent` stores it before the turn (DEC-019)
+- **When** the context of the turn is built with that input
 - **Then** the retrieved memories hold the past memory and not the current
   input, and the input appears once, after the window
 
-#### AC-4.4-5 — A failed or empty turn leaves the window intact
+#### AC-4.4-5 — A failed turn leaves the window intact
 
-- **Origin:** C1.2 (DEC-028, DEC-029)
+- **Origin:** C1.2 (DEC-028, DEC-031)
 - **Verify:** unit — `test_ac_4_4_5_failed_turn_window_intact`
-  [exception, empty reply, `None` reply]
-- **Given** a window with two turns and a fake LLM that fails or answers
-  empty
-- **When** a turn is attempted
-- **Then** the window holds the same two turns, and the input is still in
-  long-term memory
+- **Given** a window with two turns and a fake model that raises a
+  permanent error (no retry)
+- **When** `run_agent` runs a task
+- **Then** the error propagates, the window holds the same two turns, and the
+  task is in long-term memory
+- An empty text reply is no longer a failed turn: since `create_agent`
+  (DEC-069) it is nudged towards a tool call and, repeated, ends the task at
+  10 iterations (AC-4.4-13); DEC-029 is superseded by DEC-069.
 
 #### AC-4.4-6 — An exact duplicate updates the memory instead of adding one
 
@@ -335,11 +338,21 @@ Task status: todo | map | in progress | review | done
   The old specs still name their lab handout as a source: history, not a
   link to follow.
 
-### T2 — Memory and tools tests · todo
+### T2 — Memory and tools tests · done
 
 - **Covers:** AC-4.4-4..AC-4.4-12
 - **Note:** a test that fails shows a bug of an earlier module; the fix goes
   in this task with its own `DEC-` if it changes a decision.
+- **Map** (approved 2026-12-09):
+  - Files: `tests/test_memory_behaviour.py`, `tests/test_tools_behaviour.py`
+    (new); AC-4.4-4 and AC-4.4-5 reworded to the current Coder; DEC-029
+    marked superseded by DEC-069
+- **Run it yourself:** `pytest -q tests/test_memory_behaviour.py tests/test_tools_behaviour.py`
+- **Review notes:** no bug found. Each safety test was checked against a
+  mutant (the confinement, the environment allowlist and the group kill
+  removed): each one fails. Without the group kill the call never returns,
+  since the child holds the pipes open, so AC-4.4-12 has a 15 s pytest
+  timeout to turn a regression into a failure.
 
 ### T3 — Coder limits and result tests · todo
 
