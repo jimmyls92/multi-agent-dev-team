@@ -8,7 +8,7 @@ may use (DEC-121).
 
 Typical usage example:
 
-    spec = structured_call(model, SpecDraft, SPEC_PROMPT, requirement)
+    spec = structured_call(model, SpecDraft, SPEC_PROMPT, requirement, step="spec")
 
 Attributes:
     PYTHON_ENVIRONMENT: Prompt rule naming the packages installed for the
@@ -67,6 +67,8 @@ def structured_call(
     system_prompt: str,
     user_message: str,
     max_attempts: int = 2,
+    *,
+    step: str,
 ) -> T:
     """Returns the model's output for one request, validated against a schema.
 
@@ -81,6 +83,9 @@ def structured_call(
         system_prompt: Instructions for the model.
         user_message: The request.
         max_attempts: Maximum model calls, 2 = one corrective retry.
+        step: Step of the agent the call belongs to (``spec``, ``reflect``,
+            ``review_n``...); it goes in the metadata of every model call
+            (DEC-263).
 
     Returns:
         The validated output as an instance of ``schema``.
@@ -104,7 +109,7 @@ def structured_call(
             ModelCallLimitMiddleware(run_limit=max_attempts, exit_behavior="end"),
         ],
     )
-    state = agent.invoke({"messages": [("user", user_message)]})
+    state = agent.invoke({"messages": [("user", user_message)]}, {"metadata": {"step": step}})  # DEC-263
     response = state.get("structured_response")
     if response is None:
         raise StructuredOutputError(

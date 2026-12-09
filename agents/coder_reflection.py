@@ -324,7 +324,7 @@ def evaluate_version(
     try:
         evaluation = structured_call(
             model, schema, EVALUATION_SYSTEM_PROMPT, _render_request(task, files),
-            max_attempts=EVALUATION_ATTEMPTS,
+            max_attempts=EVALUATION_ATTEMPTS, step="reflect",
         ).to_evaluation()
     except Exception as e:
         logger.warning("%s: critique unavailable: %s: %s", task.task_id, type(e).__name__, e)

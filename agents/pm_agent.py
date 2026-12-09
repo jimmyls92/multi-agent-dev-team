@@ -192,7 +192,7 @@ def _build_spec(requirement: str, model: BaseChatModel) -> ProjectSpec:
         StructuredOutputError: If no valid spec comes back after the retry.
         Exception: Errors of the model call propagate.
     """
-    draft = structured_call(model, SpecDraft, SPEC_SYSTEM_PROMPT, requirement)
+    draft = structured_call(model, SpecDraft, SPEC_SYSTEM_PROMPT, requirement, step="spec")
     return ProjectSpec(
         name=draft.name,
         description=draft.description,
@@ -238,7 +238,7 @@ def _build_tasks(spec: ProjectSpec, model: BaseChatModel) -> list[TaskSpec]:
         Exception: Errors of the model call propagate.
     """
     schema = _task_list_schema([c.id for c in spec.acceptance_criteria])
-    task_list = structured_call(model, schema, TASKS_SYSTEM_PROMPT, _render_spec(spec))
+    task_list = structured_call(model, schema, TASKS_SYSTEM_PROMPT, _render_spec(spec), step="tasks")
     return [
         TaskSpec(task_id=f"task_{k}", priority=k, **draft.model_dump())
         for k, draft in enumerate(task_list.tasks, start=1)

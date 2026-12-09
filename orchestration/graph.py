@@ -55,6 +55,7 @@ from orchestration.error_handling import RunResilience
 from orchestration.settings import RunSettings, load_run_settings, timeout_warning
 from orchestration.state import ProjectState
 from orchestration.telemetry import RunTelemetry, current_telemetry
+from orchestration.usage import AGENT_OF_NODE
 
 PM_NODE = "pm"
 CODER_NODE = "coder"
@@ -209,6 +210,21 @@ def step_limit(settings: RunSettings) -> int:
     return 1 + MAX_TASKS * settings.qa_max_iterations * 3 + 3
 
 
+def _agent(node: str) -> dict[str, str]:
+    """Returns the metadata a node gives every run inside it: its agent (DEC-263).
+
+    LangGraph passes the metadata of ``add_node`` to the node's runs, LLM
+    calls included, so Monitoring can group them by ``agent_name``.
+
+    Args:
+        node: Graph node name.
+
+    Returns:
+        ``{"agent_name": ...}``; ``reflect`` belongs to the Coder.
+    """
+    return {"agent_name": AGENT_OF_NODE[node]}
+
+
 def _add_coder(builder: StateGraph, model: BaseChatModel | None) -> None:
     """Adds the Coder node and its self-loop to a graph under construction.
 
@@ -217,7 +233,7 @@ def _add_coder(builder: StateGraph, model: BaseChatModel | None) -> None:
             ``CoderRunContext``.
         model: Chat model for the Coder; None uses the configured one.
     """
-    builder.add_node(CODER_NODE, make_coder_node(model))
+    builder.add_node(CODER_NODE, make_coder_node(model), metadata=_agent(CODER_NODE))
     builder.add_conditional_edges(CODER_NODE, route_after_coder, [CODER_NODE, END])
 
 
@@ -263,10 +279,10 @@ def build_graph(
         with ``out_of_time → END`` reachable from every router.
     """
     builder = StateGraph(ProjectState, context_schema=CoderRunContext)
-    builder.add_node(PM_NODE, make_pm_node(pm_model))
-    builder.add_node(CODER_NODE, make_coder_node(coder_model, close_tasks=False))
-    builder.add_node(REFLECT_NODE, make_reflect_node(coder_model))
-    builder.add_node(QA_NODE, make_qa_node(qa_review))
+    builder.add_node(PM_NODE, make_pm_node(pm_model), metadata=_agent(PM_NODE))
+    builder.add_node(CODER_NODE, make_coder_node(coder_model, close_tasks=False), metadata=_agent(CODER_NODE))
+    builder.add_node(REFLECT_NODE, make_reflect_node(coder_model), metadata=_agent(REFLECT_NODE))
+    builder.add_node(QA_NODE, make_qa_node(qa_review), metadata=_agent(QA_NODE))
     builder.add_node(OUT_OF_TIME_NODE, out_of_time)
     builder.add_edge(START, PM_NODE)
     builder.add_conditional_edges(PM_NODE, route_after_pm, [CODER_NODE, OUT_OF_TIME_NODE, END])

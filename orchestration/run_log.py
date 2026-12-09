@@ -20,6 +20,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from orchestration.cost_report import AgentUsage
+
 logger = logging.getLogger(__name__)
 
 
@@ -109,6 +111,10 @@ class RunFinishedLine(_Line):
         token_count: Tokens of the whole run, as in the cost report.
         cost_usd: Cost of the whole run, as in the cost report.
         duration_ms: Time the run took.
+        usage_by_agent: Spend of each agent, as in the cost report (DEC-263).
+        tokens_by_step: Tokens per step, as in the cost report.
+        qa_rounds: QA reviews of the whole run.
+        rounds_by_task: QA reviews of each task.
     """
     event: Literal["run_finished"] = "run_finished"
     run_id: str
@@ -119,6 +125,10 @@ class RunFinishedLine(_Line):
     token_count: int
     cost_usd: float
     duration_ms: float
+    usage_by_agent: dict[str, AgentUsage]
+    tokens_by_step: dict[str, int]
+    qa_rounds: int
+    rounds_by_task: dict[str, int]
 
 
 LogLine = NodeLine | TaskClosedLine | RunFinishedLine

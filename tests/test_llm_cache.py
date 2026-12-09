@@ -226,10 +226,10 @@ class Answer(BaseModel):
 def test_ac_4_3_7_hit_replays_structured_call(tmp_path, clock):
     cache = ResponseCache(tmp_path / "cache", ttl=60)
     first = _model(cache, [tool_call_reply("Answer", {"value": 7})])
-    assert structured_call(first, Answer, "Answer.", "What is the value?") == Answer(value=7)
+    assert structured_call(first, Answer, "Answer.", "What is the value?", step="test") == Answer(value=7)
 
     again = _model(cache, [])
-    result = structured_call(again, Answer, "Answer.", "What is the value?")
+    result = structured_call(again, Answer, "Answer.", "What is the value?", step="test")
 
     assert result == Answer(value=7)
     assert again.calls == []
@@ -351,12 +351,12 @@ def _open_breaker(key: str = "fake-model"):
 
 def test_ac_4_3_11_open_breaker_returns_cache(tmp_path, clock, caplog):
     cache = ResponseCache(tmp_path / "cache", ttl=60)
-    structured_call(_model(cache, [tool_call_reply("Answer", {"value": 7})]), Answer, "Answer.", "Value?")
+    structured_call(_model(cache, [tool_call_reply("Answer", {"value": 7})]), Answer, "Answer.", "Value?", step="test")
     breaker = _open_breaker()
     again = _model(cache, [])
 
     with caplog.at_level(logging.WARNING):
-        result = structured_call(again, Answer, "Answer.", "Value?")
+        result = structured_call(again, Answer, "Answer.", "Value?", step="test")
 
     assert result == Answer(value=7)
     assert again.calls == []
@@ -379,14 +379,14 @@ def test_ac_4_3_11_open_breaker_plan_from_cache(isolated_run, tmp_path, clock):
 def test_ac_4_3_12_open_breaker_without_entry(tmp_path, clock, entry):
     cache = ResponseCache(tmp_path / "cache", ttl=60)
     if entry == "expired":
-        structured_call(_model(cache, [tool_call_reply("Answer", {"value": 7})]), Answer, "Answer.", "Value?")
+        structured_call(_model(cache, [tool_call_reply("Answer", {"value": 7})]), Answer, "Answer.", "Value?", step="test")
         clock[0] += 61
     files = {path: path.read_text(encoding="utf-8") for path in _entries(tmp_path / "cache")}
     _open_breaker()
     again = _model(cache, [])
 
     with pytest.raises(StructuredError) as raised:
-        structured_call(again, Answer, "Answer.", "Value?")
+        structured_call(again, Answer, "Answer.", "Value?", step="test")
 
     assert raised.value.error_class == "circuit_open"
     assert again.calls == []

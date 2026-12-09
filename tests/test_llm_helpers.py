@@ -38,7 +38,7 @@ def _answer(value: int, call_id: str) -> AIMessage:
 def test_ac_2_1_3_corrective_retry():
     model = ScriptedChatModel([_answer(0, "c1"), _answer(5, "c2")])
 
-    result = structured_call(model, _Answer, "Give a number.", "Pick one.")
+    result = structured_call(model, _Answer, "Give a number.", "Pick one.", step="test")
 
     assert result == _Answer(value=5)
     assert len(model.calls) == 2
@@ -50,7 +50,7 @@ def test_ac_2_1_4_second_invalid_raises():
     model = ScriptedChatModel([_answer(0, "c1"), _answer(-1, "c2"), _answer(5, "c3")])
 
     with pytest.raises(StructuredOutputError, match="greater than or equal to 1") as exc_info:
-        structured_call(model, _Answer, "Give a number.", "Pick one.")
+        structured_call(model, _Answer, "Give a number.", "Pick one.", step="test")
 
     assert "-1" in str(exc_info.value)
     assert len(model.calls) == 2

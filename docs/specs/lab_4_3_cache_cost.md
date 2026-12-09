@@ -226,8 +226,9 @@ Tests in `tests/test_tracing.py` unless said otherwise.
 - **Then** the root span metadata, the `run_finished` line and the cost
   report have the same `usage_by_agent` (per `pm`, `coder`, `qa`: prompt and
   completion tokens, `llm_calls`, `tool_calls`, `response_cache_hits`, cost),
-  `tokens_by_step`, `qa_rounds` (2) and `rounds_by_task` (`{task_1: 2}`), and
-  the root's totals equal the cost report's
+  `tokens_by_step`, `rounds_by_task` (every task with its QA reviews;
+  `task_1`: 2) and `qa_rounds` (their sum), and the root's totals equal the
+  cost report's
 
 #### AC-4.3-17 — Monitoring groups by agent on a real run
 
@@ -334,7 +335,7 @@ Task status: todo | map | in progress | review | done
   `create_agent` middleware share `call_model`; tools and MCP keep
   `call_resilient` without a cache.
 
-### T4 — Hits counted apart from the KV cache · review
+### T4 — Hits counted apart from the KV cache · done
 
 - **Covers:** AC-4.3-13
 - **Map** (approved 2026-12-09):
@@ -352,7 +353,7 @@ Task status: todo | map | in progress | review | done
   0 included; `test_ac_4_1_17_run_log_lines` lists the node line's fields
   and now includes `response_cache_hits`.
 
-### T5 — Agent and step on every LLM run, spend summaries · todo
+### T5 — Agent and step on every LLM run, spend summaries · done
 
 - **Covers:** AC-4.3-14, AC-4.3-15, AC-4.3-16
 

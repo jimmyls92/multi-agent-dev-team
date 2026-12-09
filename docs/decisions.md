@@ -4893,7 +4893,8 @@ A decision can mix bases; then each part states its own.
   opening each trace; evidence for the experiment phase.
 - Alternatives: only the cost report (not in LangSmith); only root metadata
   (not in Monitoring).
-- Code: pending (Lab 4.3)
+- Code: the agent and step on every LLM run and the spend summaries, see
+  DEC-263 (Lab 4.3, T5); the Monitoring evidence is pending (T6)
 
 ### DEC-231 A Coder pass that fails after writing files goes to the QA, without Reflect
 - Date: 2026-12-08 · Area: Resilience (Lab 4.2) · Status: accepted
@@ -5527,7 +5528,19 @@ A decision can mix bases; then each part states its own.
 - Why: no runtime code for the agent name; one source of numbers for the
   three outputs.
 - Alternatives: a tracing context in the guard (DEC-230's first idea).
-- Code: pending (Lab 4.3)
+- Details (T5): `structured_call` takes a keyword-only `step` so a new call
+  cannot leave it out; the QA's step is `review_{reviews + 1}`, the review the
+  node guard reports. Tool calls per agent come from the spans' metadata
+  (`record_node`), the tokens from the records. The root span gets the
+  summary, `token_count` and `cost_usd` after every step, because it closes
+  with the graph (DEC-249); the cost report and `run_finished` get it in
+  `close`. The report keeps `agents` (cached tokens, provider cross-check).
+- Code: `orchestration/graph.py` (`_agent`), `agents/llm_helpers.py`
+  (`structured_call`), `agents/qa_agent.py` (`review_step`),
+  `orchestration/usage.py` (`UsageRecord.step`),
+  `orchestration/cost_report.py` (`AgentUsage`, `SpendSummary`,
+  `build_summary`), `orchestration/telemetry.py` (`annotate_root`, `close`),
+  `orchestration/run_log.py` (`RunFinishedLine`)
 
 ### DEC-264 A cached answer tells the breaker nothing
 - Date: 2026-12-09 · Area: Resilience and cost (Lab 4.3, T3) · Status: accepted

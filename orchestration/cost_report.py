@@ -1,9 +1,11 @@
-"""Cost report of a run: tokens and USD per agent and per task (DEC-212, DEC-213, DEC-218).
+"""Cost report of a run: tokens and USD per agent and per task (DEC-212, DEC-213, DEC-218, DEC-263).
 
 Every number is added up from the list of LLM calls the report carries, so
 an assessor can reconcile the file alone: each agent's tokens and cost are
 the sum of its calls, each task's likewise, and the agents (and the tasks
-plus the PM's calls that belong to no task) add up to the total.
+plus the PM's calls that belong to no task) add up to the total. The spend
+summary (``SpendSummary``) is built once from the same calls and goes to the
+report, the ``run_finished`` line and the root span alike.
 
 Typical usage example:
 
@@ -12,7 +14,7 @@ Typical usage example:
 """
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
@@ -50,6 +52,54 @@ class Totals(BaseModel):
     provider_cost_usd: float | None = None
 
 
+class AgentUsage(BaseModel):
+    """What one agent spent in a run (DEC-230, DEC-263).
+
+    Attributes:
+        prompt_tokens: Prompt tokens of its LLM calls.
+        completion_tokens: Completion tokens of its LLM calls.
+        llm_calls: Its LLM calls, response cache hits included.
+        tool_calls: Tool calls of its nodes, as their spans count them.
+        response_cache_hits: Its LLM calls answered by our response cache
+            (DEC-262).
+        cost_usd: Cost of its LLM calls.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    llm_calls: int = 0
+    tool_calls: int = 0
+    response_cache_hits: int = 0
+    cost_usd: float = 0.0
+
+
+class SpendSummary(BaseModel):
+    """Where a run's spend went: per agent, per step and per QA round (DEC-230, DEC-263).
+
+    The same summary goes to the root span, the ``run_finished`` line and
+    the cost report.
+
+    Attributes:
+        usage_by_agent: What each agent (``pm``, ``coder``, ``qa``) spent.
+        tokens_by_step: Prompt plus completion tokens per step (``spec``,
+            ``tasks``, ``plan``, ``react``, ``reflect``, ``review_n``), in
+            the order the steps first ran; ``unknown`` for calls without one.
+        qa_rounds: QA reviews of the whole run.
+        rounds_by_task: QA reviews of each task, in task order.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    usage_by_agent: dict[str, AgentUsage]
+    tokens_by_step: dict[str, int]
+    qa_rounds: int
+    rounds_by_task: dict[str, int]
+
+
+# The fields of a SpendSummary, as they appear in the report and the run log.
+SPEND_FIELDS = tuple(SpendSummary.model_fields)
+
+
 class TaskCost(BaseModel):
     """Tokens and cost of one task, with how it ended.
 
@@ -84,6 +134,10 @@ class CostReport(BaseModel):
         result: ``success``, ``partially_completed`` or ``error``, as
             ``main.py`` prints (DEC-228).
         reason: Why the run ended that way; empty on success.
+        usage_by_agent: Spend of each agent, tool calls included (DEC-263).
+        tokens_by_step: Tokens per step of the agents (DEC-263).
+        qa_rounds: QA reviews of the whole run.
+        rounds_by_task: QA reviews of each task.
         agents: Totals per agent (``pm``, ``coder``, ``qa``).
         total: Totals of the whole run.
         tasks: Cost of each task, in order.
@@ -98,6 +152,10 @@ class CostReport(BaseModel):
     run_id: str
     result: str
     reason: str = ""
+    usage_by_agent: dict[str, AgentUsage]
+    tokens_by_step: dict[str, int]
+    qa_rounds: int
+    rounds_by_task: dict[str, int]
     agents: dict[str, Totals]
     total: Totals
     tasks: list[TaskCost]
@@ -133,8 +191,41 @@ def _totals(records: Iterable[UsageRecord]) -> Totals:
     )
 
 
+def build_summary(
+    records: Iterable[UsageRecord], state: ProjectState, tool_calls: Mapping[str, int]
+) -> SpendSummary:
+    """Returns the spend summary of a run (DEC-230, DEC-263).
+
+    Args:
+        records: Every LLM call of the run, in order.
+        state: State of the run; gives each task's QA reviews.
+        tool_calls: Tool calls per agent, as the agents' spans count them.
+
+    Returns:
+        The summary; an agent appears once it made an LLM or a tool call.
+    """
+    records = list(records)
+    by_agent = {}
+    for agent in sorted({r.agent_name for r in records} | {a for a, n in tool_calls.items() if n}):
+        totals = _totals(r for r in records if r.agent_name == agent)
+        by_agent[agent] = AgentUsage(
+            prompt_tokens=totals.prompt_tokens, completion_tokens=totals.completion_tokens,
+            llm_calls=totals.calls, tool_calls=tool_calls.get(agent, 0),
+            response_cache_hits=totals.response_cache_hits, cost_usd=totals.cost_usd,
+        )
+    by_step: dict[str, int] = {}
+    for r in records:
+        step = r.step or "unknown"
+        by_step[step] = by_step.get(step, 0) + r.prompt_tokens + r.completion_tokens
+    rounds = {task.task_id: task.reviews for task in state.tasks}
+    return SpendSummary(
+        usage_by_agent=by_agent, tokens_by_step=by_step, qa_rounds=sum(rounds.values()), rounds_by_task=rounds,
+    )
+
+
 def build_report(
-    run_id: str, state: ProjectState, records: list[UsageRecord], rates: RateTable | None
+    run_id: str, state: ProjectState, records: list[UsageRecord], rates: RateTable | None,
+    tool_calls: Mapping[str, int] | None = None,
 ) -> CostReport:
     """Returns the report of a run from its final state and its LLM calls.
 
@@ -143,6 +234,8 @@ def build_report(
         state: Final state; gives the result and the tasks' outcome.
         records: Every LLM call of the run, in order.
         rates: The rate table; None when it could not be loaded.
+        tool_calls: Tool calls per agent, for the spend summary; None when
+            none were counted.
 
     Returns:
         The report, with every total computed from ``records``.
@@ -160,6 +253,7 @@ def build_report(
     used = {r.model for r in records}
     return CostReport(
         run_id=run_id, result=result, reason=reason,
+        **build_summary(records, state, tool_calls or {}).model_dump(),
         agents={name: _totals(r for r in records if r.agent_name == name)
                 for name in sorted({r.agent_name for r in records})},
         total=_totals(records),

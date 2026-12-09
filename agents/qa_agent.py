@@ -930,6 +930,19 @@ def _render_task(
     )
 
 
+def review_step(task: TaskSpec) -> str:
+    """Returns the step of the QA's model calls for the review under way (DEC-263).
+
+    Args:
+        task: The task reviewed; a ``TaskState`` counts the reviews it had.
+
+    Returns:
+        ``review_n``, n being the review the node guard reports
+        (``reviews + 1``); ``review_1`` for a bare ``TaskSpec``.
+    """
+    return f"review_{getattr(task, 'reviews', 0) + 1}"
+
+
 def write_tests(
     task: TaskSpec,
     sources: Mapping[str, str],
@@ -970,7 +983,7 @@ def write_tests(
     request += f"\n\nWrite at most {limit} tests in total (DEC-206)."
     if feedback:
         request += f"\n\n## Your previous draft could not be used\n{feedback}"
-    draft = structured_call(model, schema, TESTS_SYSTEM_PROMPT, request, max_attempts=1)
+    draft = structured_call(model, schema, TESTS_SYSTEM_PROMPT, request, max_attempts=1, step=review_step(task))
     folder = settings.workspace_dir / task.task_id
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"test_{task.task_id}.py"
@@ -1432,6 +1445,7 @@ def review_code(
             REVIEW_SYSTEM_PROMPT,
             _render_review(task, sources, tests, failures),
             max_attempts=settings.max_attempts,
+            step=review_step(task),
         )
     except Exception as e:
         logger.warning("%s: review unavailable: %s: %s", task.task_id, type(e).__name__, e)

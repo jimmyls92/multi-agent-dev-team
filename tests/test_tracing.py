@@ -21,8 +21,10 @@ from langchain_core.tracers.schemas import Run
 
 from orchestration.cost_report import CostReport
 from orchestration.graph import run
+from orchestration.run_log import RunFinishedLine, read_log
 from orchestration.telemetry import RunTelemetry
 from orchestration.tracing import traced_tool
+from orchestration.usage import AGENT_OF_NODE, node_of
 from tests.coder_helpers import clean_evaluation, successful_task
 from tests.fakes import ScriptedChatModel, tool_call_reply
 from tests.test_cost_report import _read
@@ -62,8 +64,12 @@ class MemoryTracer(BaseTracer):
         super()._end_trace(run)
 
     def spans(self) -> list[Run]:
-        """Returns the runs that carry an ``agent_name``, in start order."""
-        return sorted((r for r in self.runs if "agent_name" in meta(r)), key=lambda r: r.start_time)
+        """Returns the agent spans, the runs the node guard annotated, in start order.
+
+        Every run inside a node carries ``agent_name`` (DEC-263) and the root
+        carries ``token_count``; only a node's own span carries ``node``.
+        """
+        return sorted((r for r in self.runs if "node" in meta(r)), key=lambda r: r.start_time)
 
     def roots(self) -> list[Run]:
         """Returns the runs with no parent."""
@@ -264,7 +270,7 @@ def _agent_span_of(tracer: MemoryTracer, run: Run) -> Run | None:
         run: A finished run.
 
     Returns:
-        The nearest ancestor that carries an ``agent_name``.
+        The nearest ancestor that is an agent span.
     """
     return next((s for s in tracer.spans() if tracer.descends_from(run, s)), None)
 
@@ -323,6 +329,77 @@ def test_ac_4_1_29_traced_tool_marks_errors_and_never_breaks(isolated_run):
 
     assert dict(stats.tools) == {"read_file": 2, "run_pytest": 1}
     assert stats.tool_errors == 2
+
+
+def _llm_runs(tracer: MemoryTracer) -> list[Run]:
+    """Returns the chat model runs of a traced run, in start order.
+
+    Args:
+        tracer: The tracer that holds the run.
+
+    Returns:
+        The runs of type ``llm``.
+    """
+    return sorted((r for r in tracer.runs if r.run_type == "llm"), key=lambda r: r.start_time)
+
+
+@pytest.mark.timeout(120)
+def test_ac_4_3_14_llm_runs_carry_agent(isolated_run, tmp_path):
+    tracer, telemetry = traced(_looping_run, isolated_run, tmp_path)
+
+    runs = _llm_runs(tracer)
+    assert len(runs) == len(telemetry.recorder.records) > 10
+    assert {meta(r)["agent_name"] for r in runs} == AGENTS
+    for r in runs:
+        assert meta(r)["agent_name"] == AGENT_OF_NODE[node_of(meta(r))]
+    assert {meta(r)["agent_name"] for r in runs if node_of(meta(r)) == "reflect"} == {"coder"}
+
+
+@pytest.mark.timeout(120)
+def test_ac_4_3_15_llm_runs_carry_step(isolated_run, tmp_path):
+    tracer, telemetry = traced(_looping_run, isolated_run, tmp_path)
+
+    runs = _llm_runs(tracer)
+    steps = {agent: {meta(r)["step"] for r in runs if meta(r)["agent_name"] == agent} for agent in AGENTS}
+    assert steps == {"pm": {"spec", "tasks"}, "coder": {"plan", "react", "reflect"}, "qa": {"review_1", "review_2"}}
+    assert {meta(r)["step"] for r in runs if node_of(meta(r)) == "reflect"} == {"reflect"}
+    records = telemetry.recorder.records
+    assert Counter((r.agent_name, r.step) for r in records) == Counter(
+        (meta(r)["agent_name"], meta(r)["step"]) for r in runs
+    )
+
+
+SUMMARY_KEYS = ("usage_by_agent", "tokens_by_step", "qa_rounds", "rounds_by_task")
+
+
+@pytest.mark.timeout(120)
+def test_ac_4_3_16_spend_summaries(isolated_run, tmp_path):
+    tracer, telemetry = traced(_looping_run, isolated_run, tmp_path)
+
+    [root] = tracer.roots()
+    report = _read(tmp_path / "cost_reports", telemetry.run_id)
+    [finished] = [line for line in read_log(tmp_path / "run_logs" / f"{telemetry.run_id}.jsonl")
+                  if isinstance(line, RunFinishedLine)]
+    in_report = report.model_dump(mode="json")
+    in_line = finished.model_dump(mode="json")
+    for key in SUMMARY_KEYS:
+        assert meta(root)[key] == in_report[key] == in_line[key], key
+
+    by_agent = report.usage_by_agent
+    assert set(by_agent) == AGENTS
+    for agent, usage in by_agent.items():
+        totals = report.agents[agent]
+        assert (usage.prompt_tokens, usage.completion_tokens) == (totals.prompt_tokens, totals.completion_tokens)
+        assert (usage.llm_calls, usage.response_cache_hits) == (totals.calls, totals.response_cache_hits)
+        assert usage.cost_usd == totals.cost_usd
+        spans = [meta(s) for s in tracer.spans() if meta(s)["agent_name"] == agent]
+        assert usage.tool_calls == sum(m["tool_calls"] for m in spans)
+    assert by_agent["coder"].tool_calls > 0 and by_agent["qa"].tool_calls > 0
+    assert sum(report.tokens_by_step.values()) == report.total.total_tokens
+    assert report.rounds_by_task == {t.task_id: t.reviews for t in report.tasks}
+    assert report.rounds_by_task["task_1"] == 2
+    assert report.qa_rounds == sum(report.rounds_by_task.values())
+    assert (meta(root)["token_count"], meta(root)["cost_usd"]) == (report.total.total_tokens, report.total.cost_usd)
 
 
 ENV_EXAMPLE = Path(__file__).resolve().parent.parent / ".env.example"
@@ -392,7 +469,7 @@ def test_ac_4_1_23_live_single_trace(isolated_run, tmp_path, monkeypatch):
     runs = _wait_for_trace(Client(), project, report.run_id)
     roots = [r for r in runs if r.parent_run_id is None]
     assert len(roots) == 1 and str(roots[0].id) == report.run_id
-    spans = [r for r in runs if "agent_name" in ((r.extra or {}).get("metadata") or {})]
+    spans = [r for r in runs if "node" in ((r.extra or {}).get("metadata") or {})]
     assert {(r.extra["metadata"]["agent_name"]) for r in spans} == AGENTS
     for span in spans:
         meta = span.extra["metadata"]

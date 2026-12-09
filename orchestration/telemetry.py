@@ -13,6 +13,7 @@ Typical usage example:
 """
 
 import logging
+import math
 import os
 import time
 import uuid
@@ -26,7 +27,7 @@ from langchain_core.tracers.base import BaseTracer
 from langchain_core.tracers.schemas import Run
 from langsmith import tracing_context
 
-from orchestration.cost_report import build_report, write_report
+from orchestration.cost_report import SPEND_FIELDS, build_report, build_summary, write_report
 from orchestration.pricing import RateTable, RatesError, load_rates
 from orchestration.run_log import NodeLine, RunFinishedLine, RunLog, TaskClosedLine
 from orchestration.state import ProjectState, RunFiles, TaskState
@@ -89,6 +90,7 @@ class RunTelemetry:
         self._task_tokens: dict[str, int] = {}
         self._task_started: dict[str, float] = {}
         self._closed: set[str] = set()
+        self._tool_calls: dict[str, int] = {}
 
     @classmethod
     def start(cls, env: Mapping[str, str]) -> "RunTelemetry":
@@ -143,6 +145,8 @@ class RunTelemetry:
         if task_id:
             self._task_tokens[task_id] = self._task_tokens.get(task_id, 0) + metadata["token_count"]
             self._task_started.setdefault(task_id, started)
+        agent = metadata["agent_name"]  # DEC-263: tools per agent, as the spans count them
+        self._tool_calls[agent] = self._tool_calls.get(agent, 0) + metadata["tool_calls"]
 
     def task_closed(self, task: TaskState) -> None:
         """Writes the ``task_closed`` line of a task that has just closed, once (DEC-213, DEC-218).
@@ -208,7 +212,9 @@ class RunTelemetry:
 
         Called after every step, so the last call leaves the final result:
         ``result``, ``reason``, ``tasks_done`` and ``tasks_failed`` in the
-        metadata and a ``result:<value>`` tag to filter traces. A failure is
+        metadata and a ``result:<value>`` tag to filter traces. The spend
+        summary and the run's ``token_count`` and ``cost_usd`` go with them,
+        from the same records as the cost report (DEC-263). A failure is
         logged and never changes the run (DEC-211).
 
         Args:
@@ -221,6 +227,12 @@ class RunTelemetry:
                 "tasks_done": sum(t.status == "done" for t in state.tasks),
                 "tasks_failed": sum(t.status == "failed" for t in state.tasks),
             }
+            records = self.recorder.records
+            metadata.update(build_summary(records, state, self._tool_calls).model_dump(mode="json"))
+            metadata.update(
+                token_count=sum(r.prompt_tokens + r.completion_tokens for r in records),
+                cost_usd=math.fsum(r.cost_usd for r in records),  # as the report adds it (DEC-212)
+            )
             for run in self._root_runs():
                 run.extra.setdefault("metadata", {}).update(metadata)
                 run.tags = [t for t in (run.tags or []) if not t.startswith("result:")] + [f"result:{result}"]
@@ -238,7 +250,7 @@ class RunTelemetry:
         """
         folder = self.cost_report_path().parent
         try:
-            report = build_report(self.run_id, state, self.recorder.records, self.rates)
+            report = build_report(self.run_id, state, self.recorder.records, self.rates, self._tool_calls)
         except Exception as exc:  # telemetry never breaks a run
             logger.warning("Cost report not built: %s: %s", type(exc).__name__, exc)
             return
@@ -252,4 +264,5 @@ class RunTelemetry:
             tasks_failed=sum(t.status == "failed" for t in report.tasks),
             token_count=report.total.total_tokens, cost_usd=report.total.cost_usd,
             duration_ms=(time.monotonic() - self._started) * 1000,
+            **report.model_dump(include=set(SPEND_FIELDS)),
         ))

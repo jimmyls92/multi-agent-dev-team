@@ -590,7 +590,8 @@ def make_plan(task: str, window: SlidingWindowBuffer, model: BaseChatModel | Non
     chat_model = model or coder_model()
     planner = chat_model.with_structured_output(Plan, method="function_calling")
     prompt = convert_to_messages(messages)
-    plan = call_model(chat_model, lambda: planner.invoke(prompt))  # DEC-233, DEC-261
+    step = {"metadata": {"step": "plan"}}  # DEC-263
+    plan = call_model(chat_model, lambda: planner.invoke(prompt, step))  # DEC-233, DEC-261
     logger.info("Plan:\n%s", plan.render())
     return plan
 
@@ -630,7 +631,7 @@ def run_agent(
     agent = _default_agent() if model is None else build_agent(model)
     output = agent.invoke(
         {"messages": [HumanMessage(task)]},
-        {"recursion_limit": RECURSION_LIMIT},
+        {"recursion_limit": RECURSION_LIMIT, "metadata": {"step": "react"}},  # DEC-263
         context=CoderContext(task=task, window=window, plan=plan),
     )
     messages = _drop_limit_message(output["messages"])

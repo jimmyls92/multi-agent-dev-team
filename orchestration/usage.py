@@ -132,6 +132,9 @@ class UsageRecord(BaseModel):
         usage_missing: True when the response carried no usable token counts.
         response_cache_hit: True when our response cache gave the answer: 0
             tokens and 0 cost (DEC-262).
+        step: Step of the agent the call belongs to (``spec``, ``tasks``,
+            ``plan``, ``react``, ``reflect``, ``review_n``); None when the
+            call carried none (DEC-263).
     """
     model_config = ConfigDict(frozen=True)
 
@@ -147,6 +150,7 @@ class UsageRecord(BaseModel):
     priced: bool = True
     usage_missing: bool = False
     response_cache_hit: bool = False
+    step: str | None = None
 
 
 class UsageRecorder:
@@ -173,6 +177,7 @@ class UsageRecorder:
         usage: dict[str, Any] | None,
         provider_cost: Any = None,
         response_cache_hit: bool = False,
+        step: str | None = None,
     ) -> UsageRecord:
         """Records one finished call and returns the record.
 
@@ -182,6 +187,8 @@ class UsageRecorder:
             usage: LangChain's ``usage_metadata`` of the response, or None.
             provider_cost: Cost reported by the provider, if any.
             response_cache_hit: Whether our response cache gave the answer.
+            step: Step of the agent the call belongs to; None when unknown
+                (DEC-263).
 
         Returns:
             The new record. A response without integer token counts gives a
@@ -192,7 +199,7 @@ class UsageRecorder:
         task_id = current_task_id.get()
         tokens = _tokens(usage)
         extra = {"provider_cost_usd": float(provider_cost)} if _is_number(provider_cost) else {}
-        extra["response_cache_hit"] = response_cache_hit
+        extra.update(response_cache_hit=response_cache_hit, step=step)
         if tokens is None:
             logger.warning("%s: the response of %s carried no usable usage; not counted", node, model)
             record = UsageRecord(
@@ -287,23 +294,25 @@ class UsageCallback(BaseCallbackHandler):
             recorder: Recorder of the run.
         """
         self.recorder = recorder
-        self._started: dict[UUID, tuple[str, str]] = {}
+        self._started: dict[UUID, tuple[str, str, str | None]] = {}
 
     def on_chat_model_start(
         self, serialized: dict[str, Any], messages: list, *, run_id: UUID,
         metadata: dict[str, Any] | None = None, **kwargs: Any,
     ) -> None:
-        """Remembers the node and the requested model of a call that starts.
+        """Remembers the node, the requested model and the step of a call that starts.
 
         Args:
             serialized: Serialized model; unused.
             messages: Messages of the call; unused.
             run_id: ID of the call.
-            metadata: Call metadata: the graph position and ``ls_model_name``.
+            metadata: Call metadata: the graph position, ``ls_model_name``
+                and the ``step`` the agent gave the call (DEC-263).
             **kwargs: Ignored.
         """
-        model = (metadata or {}).get("ls_model_name") or UNKNOWN
-        self._started[run_id] = (node_of(metadata), model)
+        metadata = metadata or {}
+        model = metadata.get("ls_model_name") or UNKNOWN
+        self._started[run_id] = (node_of(metadata), model, metadata.get("step"))
 
     def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
         """Records the call that just ended.
@@ -313,14 +322,14 @@ class UsageCallback(BaseCallbackHandler):
             run_id: ID of the call.
             **kwargs: Ignored.
         """
-        node, model = self._started.pop(run_id, (UNKNOWN, UNKNOWN))
+        node, model, step = self._started.pop(run_id, (UNKNOWN, UNKNOWN, None))
         message = response.generations[0][0].message if response.generations and response.generations[0] else None
         meta = getattr(message, "response_metadata", None) or {}
         if model == UNKNOWN:
             model = meta.get("model_name") or UNKNOWN
         provider_cost = (meta.get("token_usage") or {}).get("cost")
         hit = meta.get("response_cache_hit") is True  # DEC-262
-        self.recorder.add(node, model, getattr(message, "usage_metadata", None), provider_cost, hit)
+        self.recorder.add(node, model, getattr(message, "usage_metadata", None), provider_cost, hit, step)
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
         """Forgets a call that failed: it returned no usage.
