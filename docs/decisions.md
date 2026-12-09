@@ -436,7 +436,7 @@ A decision can mix bases; then each part states its own.
 - Code: `agents/coder_agent.py` — `main()`, `.env.example`
 
 ### DEC-024 Pin chromadb to the 1.x series
-- Date: 2026-10-31 · Area: General (Lab 1.1) · Status: accepted
+- Date: 2026-10-31 · Area: General (Lab 1.1) · Status: superseded by DEC-284
 - Basis: Preferred
 - Decision: `requirements.txt` requires `chromadb>=1.0,<2`.
 - Why: guarantees the API the memory code relies on and prevents a future 2.x
@@ -5727,3 +5727,175 @@ A decision can mix bases; then each part states its own.
   cannot know).
 - Code: `orchestration/graph.py` — `_run`; `orchestration/settings.py` —
   `cache_note`
+
+### DEC-273 The end-to-end tests run the real team on the three published tasks
+- Date: 2026-12-09 · Area: Tests (Lab 4.4, product) · Status: accepted
+- Basis: Required (C4.7: at least one end-to-end test runs the full pipeline
+  on a realistic task and asserts that the generated Python executes and
+  passes the supplied fixture, including the published BST behaviours)
+- Context: no test runs the whole pipeline and checks the generated code;
+  the course publishes three tasks: a REST API (`GET /health`, `POST
+  /echo`), a linked list with four methods and a binary search tree with
+  insert, search and in-order traversal.
+- Decision: one end-to-end test per published task runs the real team with a
+  real model (`--run-llm`), then runs our own fixture tests against the
+  files the Coder wrote, not against the QA's tests. The BST is the one
+  that cannot be missing. Each run's log, generated code and fixture result
+  are kept in `docs/evidence/lab_4_4/`, which is versioned.
+- Why: only a real run proves the team generates working code; fixed
+  fixtures, not the QA's own tests, decide whether it meets the task.
+- Alternatives: fake models that return a ready BST (cheap and stable, but
+  proves nothing about generation; "only checks text" is Not Yet).
+
+### DEC-274 The deferred unit tests of memory, tools and the Coder are written in Lab 4.4
+- Date: 2026-12-09 · Area: Tests (Lab 4.4, product) · Status: accepted
+- Basis: Required (C4.7: mocked unit tests cover each agent; C1.2, C1.3,
+  C1.4 regressions); revisits DEC-007
+- Context: the tests deferred since Module 1 (CLAUDE.md "Pendientes":
+  memory, tools, the Coder's iteration limit and invalid arguments) were due
+  at C4.7 at the latest.
+- Decision: all of them are specified as acceptance criteria of Lab 4.4 and
+  written there, mocked; the Coder's text-only model stopping at 10
+  iterations goes first.
+- Why: the evaluator forces these limits; untested, a regression would go
+  unnoticed.
+- Alternatives: only the Coder's tests (leaves memory and tools unproven).
+
+### DEC-275 `docker compose up` runs the BST task end to end and leaves its records on the host
+- Date: 2026-12-09 · Area: Deployment (Lab 4.4, product) · Status: accepted
+- Basis: Required (C4.8: Python 3.11, `ENTRYPOINT`, agent and Chroma
+  services, Chroma health check, `env_file`, a clean `docker compose up`
+  runs the published task); places DEC-254's breaker file on a volume
+- Decision: the agent service runs the BST requirement by default (another
+  requirement through a variable or an argument). Chroma is its own service
+  with a health check, and the agent starts once it is healthy. Secrets come
+  only from `env_file: .env`. Cost reports, run logs, the Coder's workspace,
+  the breaker's state file and the response cache are volumes, outside the
+  image and visible on the host.
+- Why: the assessor must see the run's records without entering the
+  container, and nothing a run writes may end up in the image.
+- Alternatives: no volumes (results only inside the container).
+
+### DEC-276 The generated code runs in the agent's container, as a non-root user
+- Date: 2026-12-09 · Area: Deployment (Lab 4.4, product) · Status: accepted
+- Basis: Preferred (C4.6 note: a subprocess with a timeout satisfies the
+  execution mechanism); revisits DEC-036 and DEC-039
+- Decision: the generated code keeps running in a subprocess with its
+  timeout inside the agent's container; the container runs as a non-root
+  user.
+- Why: meets the rubric with the fewest moving parts at a clean start; the
+  non-root user limits what generated code can do.
+- Alternatives: a separate executor container (stronger isolation, a third
+  service that can fail at start) → backlog.
+
+### DEC-277 `requirements.txt` pins the exact versions the suite passed with
+- Date: 2026-12-09 · Area: Deployment (Lab 4.4, product) · Status: accepted
+- Basis: Required (C4.8: a clean build must run the task); revisits DEC-024
+- Context: an install from scratch brings untested versions (langchain
+  1.5.2 instead of the tested 1.4.9).
+- Decision: every direct dependency is pinned with `==` to the version of
+  the environment where the full suite passes, and a clean image build
+  checks it.
+- Why: the assessor's build must be the tested system.
+- Alternatives: version ranges (a new release can break a clean build).
+
+### DEC-278 The README gets a final pass against the deployed system
+- Date: 2026-12-09 · Area: Documentation (Lab 4.4, product) · Status: accepted
+- Basis: Required (C4.9: architecture, setup and configuration, callable
+  interface, usage guide, tests, traces and cost reports, success versus
+  unresolved issues, all agreeing with the deployed system)
+- Decision: once Docker works, the README is checked and completed: the
+  current architecture and its diagram, the interface reference (`main.py`,
+  `run()`, the variables), the Docker usage guide and the list "Design
+  decisions (Module 4)". Then an assessor's walkthrough from a clean
+  checkout is recorded as evidence.
+- Why: the rubric checks the README by following it.
+- Alternatives: update the README task by task only (drifts from the final
+  configuration).
+
+### DEC-279 Evidence is kept by criterion; the lab handouts leave git
+- Date: 2026-12-09 · Area: Repository (Lab 4.4, technical) · Status: accepted
+- Basis: Preferred (C5.3, C5.4: the assessor looks for evidence per criterion)
+- Context: `docs/evidence/` was split by our own lab numbers (`lab_3_3`,
+  `lab_4_2`, ...), which mean nothing to an assessor; the course's lab
+  handouts in `docs/labs/` served development only.
+- Decision: evidence lives in `docs/evidence/<criterion>/` (`c3_4/`,
+  `c4_7/`, ...), moved with `git mv`; a file that proves two criteria sits
+  under the main one. `docs/evidence/README.md` indexes every file by
+  criterion with how to reproduce it, and a test checks that the index and
+  the folder agree. `docs/labs/` is removed from the index with `git rm
+  --cached` and ignored; the files stay on disk and in the pushed history,
+  which is not rewritten. The specs in `docs/specs/` stay versioned: they
+  are the design and its acceptance criteria (C5.6).
+- Alternatives: keep the lab folders (the assessor has to guess); untrack
+  the specs too (loses the documented why).
+
+### DEC-280 The end-to-end fixtures find the generated code by what it does
+- Date: 2026-12-09 · Area: Tests (Lab 4.4, technical) · Status: accepted
+- Basis: Required (C4.7: the published task, checked by a supplied fixture);
+  implements DEC-273
+- Context: the published BST and linked-list texts name neither the file
+  nor the class; adding names would change the graded task.
+- Decision: the end-to-end tests send the published text unchanged. Our
+  fixtures look in the Coder's workspace for the class that has the
+  required methods (BST: `insert`, `search` and a method whose name has
+  "order"; linked list: `insert`, `delete`, `search`, `reverse`) and check
+  behaviour: values back in sorted order, present and missing searches,
+  duplicates and the empty case; the API reuses `tests/api_fixture.py`
+  (DEC-112, DEC-118). The fixtures run in a subprocess with a timeout. When
+  no class matches, the test fails naming what it looked for. Each fixture
+  is checked in mocked tests to pass a reference implementation and fail a
+  broken one.
+- Alternatives: name the interface in the requirement (simpler fixtures,
+  not the graded task).
+
+### DEC-281 `--evidence-dir` keeps the end-to-end evidence
+- Date: 2026-12-09 · Area: Tests (Lab 4.4, technical) · Status: accepted
+- Basis: Preferred
+- Decision: a pytest option `--evidence-dir <folder>` makes each end-to-end
+  test copy there the generated code, the fixture's output, the cost report
+  and the run log; without it they write nothing in the repo.
+- Why: one command reproduces the evidence, and ordinary runs leave nothing
+  behind.
+- Alternatives: copy the files by hand after a run (error-prone).
+
+### DEC-282 The agent image: Python 3.11 slim, non-root, embeddings baked in
+- Date: 2026-12-09 · Area: Deployment (Lab 4.4, technical) · Status: accepted
+- Basis: Required for the base, `ENTRYPOINT` and secrets (C4.8, C4.6);
+  Preferred for the rest; implements DEC-275, DEC-276
+- Decision: `FROM python:3.11-slim`, install `requirements.txt`,
+  `ENTRYPOINT ["python", "main.py"]` with the published BST requirement as
+  the default `CMD`. A non-root user whose UID is a build argument (1000 by
+  default), so it can write to the host folders mounted into it. Chroma's
+  default embedding model is downloaded at build time. `.dockerignore`
+  excludes `.env`, `.llm_cache/`, `.chroma/`, the workspaces,
+  `docs/run_logs/`, `docs/cost_reports/` and the venvs.
+- Why: a clean start depends on no download but the model calls; nothing
+  secret or run-made enters the image.
+- Alternatives: download the embeddings on the first run (smaller image,
+  slow and network-dependent first start).
+
+### DEC-283 Compose: Chroma healthy first, secrets from `env_file`, records on the host
+- Date: 2026-12-09 · Area: Deployment (Lab 4.4, technical) · Status: accepted
+- Basis: Required (C4.8); implements DEC-275
+- Decision: a `chroma` service on the official image pinned to the version
+  that matches our client, with a health check on its heartbeat endpoint and
+  a named volume for its data. An `agent` service that waits with
+  `depends_on: chroma: condition: service_healthy`, loads `env_file: .env`,
+  gets `CHROMA_HOST=chroma`, mounts `docs/cost_reports`, `docs/run_logs`,
+  both workspaces and `.llm_cache` from the host, and has a light health
+  check of its own.
+- Alternatives: the agent polls Chroma itself (readiness hidden in code
+  instead of the compose file the rubric reads).
+
+### DEC-284 Direct dependencies pinned with `==`, the rest through `constraints.txt`
+- Date: 2026-12-09 · Area: Deployment (Lab 4.4, technical) · Status: accepted
+- Basis: Required (C4.8); implements DEC-277, supersedes the version range of
+  DEC-024
+- Decision: `requirements.txt` pins each direct dependency with `==` and
+  includes `-c constraints.txt`, the full `pip freeze` of the environment
+  where the suite passes, so transitive packages such as `langchain-core`
+  are fixed too. A test checks that the installed versions equal the pins.
+- Alternatives: pin only the direct dependencies (a transitive release can
+  still break a clean build).
+

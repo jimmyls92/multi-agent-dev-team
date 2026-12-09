@@ -1,0 +1,357 @@
+# Spec: Lab 4.4 — Tests, deployment and documentation of the operable system
+
+- **Status:** approved (2026-12-09)
+- **Sources:** project guide (Module 4, `docs/course_reference.txt` Part A4),
+  rubric C4.7, C4.8 and C4.9, the C4.6 parts about Docker; the three
+  published demo tasks (REST API, linked list, binary search tree); the
+  tests deferred in CLAUDE.md "Pendientes". There is no lab handout: Module 4
+  has only Lab 4.1, the rest is split into our own specs.
+- **Decisions:** DEC-273..DEC-278 (product), DEC-279..DEC-284 (technical).
+  Revisited here: DEC-007 (memory tests), DEC-024 (superseded by DEC-284),
+  DEC-036 and DEC-039 (executed code in Docker, DEC-276), DEC-254 (breaker
+  file on a volume, DEC-275).
+
+## Goal
+
+The required behaviour is proven by tests: mocked unit tests of memory, tools
+and every agent, including the limits the assessor forces, and end-to-end
+tests where the real team builds the three published tasks and our own
+fixtures check the generated code. A clean `docker compose up` runs the
+published BST task end to end with Chroma as a healthy service, pinned
+dependencies and no secret in the image. The README is checked against the
+deployed system, and the evidence is filed by criterion.
+
+## Guide vs project
+
+| Guide / rubric says | Project situation | What we do |
+|---|---|---|
+| Mocked unit tests cover each agent (C4.7) | PM, QA and Coder node tests exist; memory, tools and the Coder's limits were deferred | AC-4.4-4..16 (DEC-274) |
+| An E2E test runs the full pipeline on a realistic task and the generated code passes the supplied fixture, including the BST (C4.7) | Only the API has a fixture (Lab 2.3); no BST or linked-list fixture, no full-team E2E | Real-team E2E for the three published tasks with behaviour-based fixtures (DEC-273, DEC-280) |
+| Dockerfile, Compose with Chroma health check, `env_file`, clean `docker compose up` (C4.8) | `Dockerfile` and `docker-compose.yml` are empty; dependencies unpinned | DEC-275, DEC-276, DEC-282..DEC-284 |
+| Docs agree with the deployed system (C4.9) | README written lab by lab | Final pass and a recorded assessor walkthrough (DEC-278) |
+| — | Evidence filed by our lab numbers; course handouts in git | Evidence by criterion, handouts untracked (DEC-279) |
+
+## Acceptance criteria
+
+`Origin`: `C<x>.<y>` (rubric), `lab` or `ours`.
+`Verify`: `unit` (fake model), `integration`, `llm` (real key, `--run-llm`)
+or `manual`.
+
+### Evidence and repository (DEC-279)
+
+#### AC-4.4-1 — The evidence index matches the evidence folder
+
+- **Origin:** ours (DEC-279), C5.4
+- **Verify:** unit — `tests/test_docs.py::test_ac_4_4_1_evidence_index_matches_folder`
+- **Given** `docs/evidence/` and its `README.md`
+- **When** the index is read
+- **Then** every file under `docs/evidence/` is listed in the index under a
+  criterion folder named `c<x>_<y>`, and every path the index lists exists
+
+#### AC-4.4-2 — Every repository path the README names exists
+
+- **Origin:** C4.9
+- **Verify:** unit — `tests/test_docs.py::test_ac_4_4_2_readme_paths_exist`
+- **Given** the README
+- **When** each backticked or linked path under `docs/`, `tests/`,
+  `agents/`, `orchestration/` or `tools/` is checked
+- **Then** each one exists in the repository
+
+#### AC-4.4-3 — The lab handouts are not versioned
+
+- **Origin:** ours (DEC-279)
+- **Verify:** manual — `git ls-files docs/labs` prints nothing; `.gitignore`
+  has `docs/labs/`; the files are still on disk
+
+### Memory (DEC-274; deferred since Lab 1.1)
+
+Tests in `tests/test_memory_behaviour.py`, with a fake LLM and in-memory
+Chroma (DEC-006).
+
+#### AC-4.4-4 — The current input never comes back as a memory
+
+- **Origin:** C1.2 (DEC-031)
+- **Verify:** unit — `test_ac_4_4_4_current_input_not_retrieved`
+- **Given** a stored past memory and a new input identical in meaning
+- **When** the context of the turn is built
+- **Then** the retrieved memories hold the past memory and not the current
+  input, and the input appears once, after the window
+
+#### AC-4.4-5 — A failed or empty turn leaves the window intact
+
+- **Origin:** C1.2 (DEC-028, DEC-029)
+- **Verify:** unit — `test_ac_4_4_5_failed_turn_window_intact`
+  [exception, empty reply, `None` reply]
+- **Given** a window with two turns and a fake LLM that fails or answers
+  empty
+- **When** a turn is attempted
+- **Then** the window holds the same two turns, and the input is still in
+  long-term memory
+
+#### AC-4.4-6 — An exact duplicate updates the memory instead of adding one
+
+- **Origin:** C1.2 (DEC-011)
+- **Verify:** unit — `test_ac_4_4_6_exact_duplicate_updates`
+- **Given** a stored memory
+- **When** the same text is stored again, and then a paraphrase
+- **Then** the collection has one memory for the duplicate and a second one
+  for the paraphrase
+
+### Tools (DEC-274; deferred since Lab 1.2)
+
+Tests in `tests/test_tools_behaviour.py`, through `TOOL_HANDLERS` with a
+temporary workspace.
+
+#### AC-4.4-7 — A path outside the workspace is rejected and the tool does not run
+
+- **Origin:** C1.3 (DEC-036, DEC-042)
+- **Verify:** unit — `test_ac_4_4_7_path_outside_workspace`
+  [`../`, absolute path, symlink to outside] × [read, write, exec]
+- **Given** a file outside the workspace
+- **When** a tool is called with a path that resolves to it
+- **Then** the result is an error string, nothing outside is read, written
+  or run
+
+#### AC-4.4-8 — The script runs without credentials
+
+- **Origin:** C1.3, C4.6 (DEC-039, DEC-043)
+- **Verify:** unit — `test_ac_4_4_8_script_env_allowlist`
+- **Given** `OPENROUTER_API_KEY`, `LANGSMITH_API_KEY` and `DATABASE_URL` set
+  in the agent's environment
+- **When** a script prints its environment
+- **Then** none of them is in it, and only the allowlisted variables are
+
+#### AC-4.4-9 — The script runs in its own directory
+
+- **Origin:** C1.3 (DEC-040)
+- **Verify:** unit — `test_ac_4_4_9_script_cwd`
+- **Given** a script in a subfolder of the workspace that prints its working
+  directory and reads a sibling file by relative path
+- **When** it is executed
+- **Then** the working directory is the script's folder and the read works
+
+#### AC-4.4-10 — Output rules: stdin closed, no-output message, truncation keeps the end
+
+- **Origin:** C1.3 (DEC-038)
+- **Verify:** unit — `test_ac_4_4_10_exec_output_rules`
+- **Given** a script that reads stdin, one that prints nothing, and one that
+  prints more than the output limit and then raises
+- **When** each is executed
+- **Then** the first ends at once without waiting for the timeout, the
+  second returns the no-output message (never an empty string), and the
+  third keeps the end of the output with the error
+
+#### AC-4.4-11 — `read_file` is capped with a mark
+
+- **Origin:** C1.3 (DEC-041)
+- **Verify:** unit — `test_ac_4_4_11_read_cap`
+- **Given** a file longer than `READ_MAX_CHARS`
+- **When** it is read
+- **Then** the content is cut at the limit and says it was truncated
+
+#### AC-4.4-12 — The timeout kills the whole process group
+
+- **Origin:** C1.3 (DEC-044)
+- **Verify:** unit — `test_ac_4_4_12_timeout_kills_group`
+- **Given** a script that starts a child process writing a file every 0.1 s
+  and then sleeps past the timeout
+- **When** it is executed with a 1 s timeout
+- **Then** the result reports the timeout, and the file stops growing after
+  it (the child is dead)
+
+### Coder limits and results (DEC-274; deferred since Lab 1.3)
+
+Tests in `tests/test_coder_limits.py`, with `ScriptedChatModel`.
+
+#### AC-4.4-13 — A model that only answers text stops at 10 calls
+
+- **Origin:** C1.4 (DEC-079) — first of the deferred tests
+- **Verify:** unit — `test_ac_4_4_13_text_only_stops_at_10`
+- **Given** a fake model that always answers text without a tool call
+- **When** the Coder runs a task
+- **Then** the model is called exactly 10 times, the run ends without an
+  exception and the result's status is `max_iterations`
+
+#### AC-4.4-14 — A model that calls tools without finishing stops at 10 calls
+
+- **Origin:** C1.4 (DEC-079)
+- **Verify:** unit — `test_ac_4_4_14_endless_tools_stop_at_10`
+- **Given** a fake model that always calls `exec_python` and never `Finish`
+- **When** the Coder runs a task
+- **Then** the model is called exactly 10 times and the status is
+  `max_iterations`
+
+#### AC-4.4-15 — Invalid tool arguments never run the tool
+
+- **Origin:** C1.3, C4.6 (DEC-076)
+- **Verify:** unit — `test_ac_4_4_15_invalid_args_not_run`
+  [missing field, wrong type, unknown tool]
+- **Given** a fake model whose first call has invalid arguments, then a
+  valid `Finish`
+- **When** the Coder runs
+- **Then** the tool is not executed (no file written, no script run) and
+  the model receives the invalid-arguments error message
+
+#### AC-4.4-16 — `CoderResult` is computed from the final messages
+
+- **Origin:** C1.5 (DEC-078)
+- **Verify:** unit — `test_ac_4_4_16_result_from_messages`
+- **Given** invented message lists: write then exec then `Finish`; exec then
+  write without a later exec; no `Finish`
+- **When** the result is built
+- **Then** steps, `code` (read from disk), `result` (the last valid
+  execution) and status follow DEC-055, DEC-056 and DEC-078
+
+### Pinned dependencies (DEC-277, DEC-284)
+
+#### AC-4.4-17 — The installed versions are the pinned ones
+
+- **Origin:** C4.8
+- **Verify:** unit — `tests/test_requirements.py::test_ac_4_4_17_pins_match_installed`
+- **Given** `requirements.txt` and `constraints.txt`
+- **When** they are parsed
+- **Then** every requirement is pinned with `==`, `requirements.txt` has
+  `-c constraints.txt`, and each pinned version equals the installed one
+
+### End-to-end (DEC-273, DEC-280, DEC-281)
+
+#### AC-4.4-18 — Each fixture tells a correct implementation from a broken one
+
+- **Origin:** C4.7 (DEC-280)
+- **Verify:** unit — `tests/test_e2e_fixtures.py::test_ac_4_4_18_fixture_tells_apart`
+  [BST, linked list] and `test_ac_4_4_18_no_match_names_what_it_wanted`
+- **Given** a reference implementation with other file and class names than
+  ours, and broken ones (unsorted in-order, `search` always true, `reverse`
+  that loses a node, `delete` of a missing value raising)
+- **When** the fixture runs on each
+- **Then** it passes the reference and fails each broken one; on a
+  workspace with no matching class it fails naming the methods it looked
+  for
+
+#### AC-4.4-19 — The team builds the published BST and it passes the fixture
+
+- **Origin:** C4.7
+- **Verify:** llm — `tests/test_e2e.py::test_ac_4_4_19_bst`
+- **Given** the published BST requirement, unchanged
+- **When** the real team runs
+- **Then** the run ends `success`, the BST fixture passes on the generated
+  code, and with `--evidence-dir` the code, the fixture output, the cost
+  report and the run log are copied there
+
+#### AC-4.4-20 — The team builds the published linked list and it passes the fixture
+
+- **Origin:** C4.7
+- **Verify:** llm — `tests/test_e2e.py::test_ac_4_4_20_linked_list`
+- Same as AC-4.4-19 with the linked-list requirement and fixture
+
+#### AC-4.4-21 — The team builds the published API and it passes the request fixture
+
+- **Origin:** C4.7, C2.5
+- **Verify:** llm — `tests/test_e2e.py::test_ac_4_4_21_api`
+- Same as AC-4.4-19 with the API requirement and `tests/api_fixture.py`,
+  in process and as a real server
+
+#### AC-4.4-22 — Evidence is written only with `--evidence-dir`
+
+- **Origin:** ours (DEC-281)
+- **Verify:** unit — `tests/test_e2e_fixtures.py::test_ac_4_4_22_evidence_only_on_request`
+- **Given** a finished fake run
+- **When** the evidence helper is called with and without a folder
+- **Then** with a folder it holds the generated files, the fixture output,
+  the cost report and the run log; without one nothing is written
+
+### Docker (DEC-275, DEC-276, DEC-282, DEC-283)
+
+#### AC-4.4-23 — The Dockerfile meets the rubric
+
+- **Origin:** C4.8, C4.6
+- **Verify:** unit — `tests/test_docker_files.py::test_ac_4_4_23_dockerfile`
+- **Given** `Dockerfile` and `.dockerignore`
+- **When** they are parsed
+- **Then** the base is `python:3.11-slim`, `requirements.txt` is installed,
+  there is an `ENTRYPOINT`, the last `USER` is not root, and
+  `.dockerignore` excludes `.env`, `.llm_cache`, `.chroma`, both workspaces,
+  `docs/run_logs` and `docs/cost_reports`
+
+#### AC-4.4-24 — The compose file meets the rubric
+
+- **Origin:** C4.8
+- **Verify:** unit — `tests/test_docker_files.py::test_ac_4_4_24_compose`
+- **Given** `docker-compose.yml`
+- **When** it is parsed
+- **Then** it has `agent` and `chroma` services; `chroma` has a health
+  check; `agent` depends on `chroma` with `condition: service_healthy`, has
+  `env_file: .env`, `CHROMA_HOST=chroma`, a health check, and mounts the
+  cost reports, run logs, both workspaces and the cache
+
+#### AC-4.4-25 — A clean `docker compose up` runs the BST task end to end
+
+- **Origin:** C4.8
+- **Verify:** manual — from a clean clone with only `.env` added: `docker
+  compose build --no-cache && docker compose up`
+- **Then** the log shows Chroma healthy before the agent starts, the agent's
+  final `RESULT` line, and the cost report and run log appear on the host;
+  the log is kept in `docs/evidence/c4_8/`
+
+#### AC-4.4-26 — The image holds no secret
+
+- **Origin:** C4.6, C4.8
+- **Verify:** manual — list the image's files and environment
+- **Then** there is no `.env`, no API key value and no cache or run record in
+  the image; the record is kept in `docs/evidence/c4_8/`
+
+### Documentation (DEC-278)
+
+#### AC-4.4-27 — The README covers C4.9 and agrees with the deployed system
+
+- **Origin:** C4.9
+- **Verify:** manual — review, then an assessor walkthrough from a clean
+  clone kept in `docs/evidence/c4_9/walkthrough.md`
+- **Then** the README has: the current architecture and its diagram; setup
+  and configuration, local and Docker; the callable interface (`main.py`
+  arguments and exit codes, `run()`, the variables); a usage guide; how to
+  run the tests (mocked, `--run-llm`, `--evidence-dir`); where traces and
+  cost reports are; how to tell success from an unresolved-issue exit; and
+  a "Design decisions (Module 4)" list. Every step of the walkthrough works
+  as written.
+
+## Tasks
+
+Each task covers at least one AC, is reviewable in ~15 minutes and ends in one commit.
+Task status: todo | map | in progress | review | done
+
+### T1 — Evidence by criterion, handouts out of git · todo
+
+- **Covers:** AC-4.4-1, AC-4.4-2, AC-4.4-3
+
+### T2 — Memory and tools tests · todo
+
+- **Covers:** AC-4.4-4..AC-4.4-12
+- **Note:** a test that fails shows a bug of an earlier module; the fix goes
+  in this task with its own `DEC-` if it changes a decision.
+
+### T3 — Coder limits and result tests · todo
+
+- **Covers:** AC-4.4-13..AC-4.4-16
+
+### T4 — Pinned dependencies · todo
+
+- **Covers:** AC-4.4-17
+
+### T5 — End-to-end fixtures and tests · todo
+
+- **Covers:** AC-4.4-18..AC-4.4-22
+
+### T6 — Docker · todo
+
+- **Covers:** AC-4.4-23..AC-4.4-26
+- **Needs:** Docker Desktop with WSL2 integration on the user's machine.
+
+### T7 — README pass and assessor walkthrough · todo
+
+- **Covers:** AC-4.4-27
+
+## Independent review
+
+- **Date:**
+- **Findings and triage:** fix (→ task R1) | discard (reason) | backlog (IMP-NNN)

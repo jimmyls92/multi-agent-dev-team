@@ -553,3 +553,17 @@ each idea has a stable ID (`IMP-NNN`, never reused).
 - Notes: tell the PM that each task must add behaviour checkable by its own
   criteria (no classes-only or setup-only task), or merge such a task into
   the next one; a larger PM model (DEC-266) may make it unnecessary.
+
+### IMP-037 Run the generated code in a separate executor container
+- Status: idea
+- Area: Deployment (Lab 4.4, DEC-276)
+- Why: the generated code runs in the agent's container, as a non-root user
+  with a subprocess and a timeout; it can still read the container's files
+  and reach the network. A separate container without the project, the
+  network or the secrets would isolate it (DEC-036, DEC-039).
+- Rubric: C4.6 is met without it (a subprocess with a timeout satisfies the
+  execution mechanism); a third service is one more thing that can fail at a
+  clean start (C4.8).
+- Notes: a small executor service fed through a shared volume, or `docker
+  run --network none` per execution.
+
