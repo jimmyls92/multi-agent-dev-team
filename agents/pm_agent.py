@@ -13,6 +13,7 @@ Typical usage example:
 
 import os
 from collections.abc import Callable
+from pathlib import PurePosixPath
 
 from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -46,6 +47,10 @@ asking questions.
 - details: markdown with exactly these sections: ## Overview, ## Functional Requirements,
   ## Non-Functional Requirements, ## File Structure, ## Constraints & Assumptions.
   Be concrete: no "TBD" and no open questions; decide and state assumptions instead.
+- Tests: a separate QA agent writes and runs pytest tests for every task, so a request
+  for tests is already met. Never write an acceptance criterion about tests or test
+  coverage; state under ## Constraints & Assumptions that the QA agent writes and runs
+  the tests, and leave test files out of ## File Structure.
 
 {PYTHON_ENVIRONMENT}"""
 
@@ -64,6 +69,9 @@ specification you receive into coding tasks for a coding agent.
 - Every task creates or changes Python code that can be checked by running a script, so
   its files include at least one .py file. Dependency lists, documentation and
   configuration are never tasks of their own: list such files in a coding task's files.
+- Never create tests: a separate QA agent writes and runs pytest tests for every task.
+  No task writes test files, test helpers or a tests/ folder, and no task is about
+  testing; files lists only the project's own code.
 
 {PYTHON_ENVIRONMENT}"""
 
@@ -81,6 +89,22 @@ class SpecDraft(BaseModel):
     description: NonEmptyStr
     details: NonEmptyStr
     acceptance_criteria: list[NonEmptyStr] = Field(min_length=1)
+
+
+def _is_test_file(path: str) -> bool:
+    """Returns whether a file is a pytest test or fixture file (DEC-267).
+
+    Args:
+        path: Relative path of a file.
+
+    Returns:
+        True for ``test_*.py``, ``*_test.py``, ``conftest.py`` and any file
+        in a ``tests`` or ``test`` folder.
+    """
+    parts = PurePosixPath(path.replace("\\", "/")).parts
+    name = parts[-1] if parts else ""
+    in_tests = any(part in ("tests", "test") for part in parts[:-1])
+    return in_tests or name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py"
 
 
 class TaskDraft(BaseModel):
@@ -102,7 +126,7 @@ class TaskDraft(BaseModel):
     @field_validator("files")
     @classmethod
     def _has_python_file(cls, files: list[str]) -> list[str]:
-        """Returns the files if at least one is a Python file (DEC-117).
+        """Returns the files if at least one is a Python file that is not a test (DEC-117, DEC-267).
 
         Args:
             files: The task's files.
@@ -111,13 +135,21 @@ class TaskDraft(BaseModel):
             The same files.
 
         Raises:
-            ValueError: If no file ends in ``.py``.
+            ValueError: If no file ends in ``.py``, or every ``.py`` file is
+                a test file.
         """
         # DEC-117: only a task with code to run can end done; others fail the demo.
         if not any(f.endswith(".py") for f in files):
             raise ValueError(
                 f"files {files} have no .py file: every task must create or change "
                 "Python code; put dependency or documentation files in a coding task"
+            )
+        # DEC-267: the QA writes the tests; a tests-only task leaves it nothing to test.
+        if all(_is_test_file(f) for f in files if f.endswith(".py")):
+            raise ValueError(
+                f"files {files} are only test files: a separate QA agent writes and runs "
+                "the tests of every task, so no task writes tests or test helpers; list "
+                "only the project's own code"
             )
         return files
 

@@ -238,6 +238,32 @@ def test_ac_2_3_18_task_needs_python_file():
     assert all(any(f.endswith(".py") for f in t.files) for t in state.tasks)
 
 
+@pytest.mark.parametrize("test_files", [
+    ["test_app.py"], ["tests/test_app.py", "conftest.py"], ["app_test.py"], ["tests/helpers.py"],
+])
+def test_ac_4_3_20_test_only_task_retried(test_files):
+    tests_only = {**_draft(2, ["REQ-2", "REQ-3"]), "files": test_files}
+    first = _tasks_reply([_draft(1, ["REQ-1"]), tests_only], "tasks_1")
+    model = ScriptedChatModel([_spec_reply(), first, _valid_tasks("tasks_2")])
+
+    state = _run(model)
+
+    assert len(model.calls) == 3
+    assert "QA agent" in _text(model.calls[2][-1:])
+    assert state.error == ""
+    assert [t.files for t in state.tasks] == [["app.py"], ["app.py"]]
+
+
+def test_ac_4_3_20_code_and_its_tests_accepted():
+    both = {**_draft(2, ["REQ-2", "REQ-3"]), "files": ["app.py", "test_app.py"]}
+    model = ScriptedChatModel([_spec_reply(), _tasks_reply([_draft(1, ["REQ-1"]), both])])
+
+    state = _run(model)
+
+    assert len(model.calls) == 2
+    assert state.tasks[1].files == ["app.py", "test_app.py"]
+
+
 def _eleven_tasks() -> AIMessage:
     """Returns a scripted list of 11 tasks where only the last one covers REQ-3.
 

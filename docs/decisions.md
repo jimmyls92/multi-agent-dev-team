@@ -5580,6 +5580,35 @@ A decision can mix bases; then each part states its own.
   delivery (C4.5).
 - Code: `orchestration/settings.py` — `DEFAULT_PM_MODEL`; `.env.example`
 
+### DEC-267 The PM never makes a task of tests: the QA writes them
+- Date: 2026-12-09 · Area: PM Agent (Lab 4.3, T6) · Status: accepted
+- Basis: Preferred (C3.1: the QA writes and runs the tests; C2.4: coverage
+  of the requirement is kept)
+- Context: in the T6 demo with `openai/gpt-5.4-mini` as the PM (DEC-266),
+  the requirement "All methods must be covered by tests" became a task whose
+  only file was `test_linked_list.py`. The Coder wrote a test file, and the
+  QA could not write tests for a test file: its drafts imported a module of
+  another task or had too many tests, and the task closed as "the QA could
+  not review it", with the code itself fine.
+- Decision: both PM prompts say that a separate QA agent writes and runs
+  the tests of every task, so a request for tests is already met. The spec
+  has no acceptance criterion about tests (it states under Constraints &
+  Assumptions that the QA writes them), and no task writes test files, test
+  helpers or a tests folder. A task whose `.py` files are all test files
+  (`test_*.py`, `*_test.py`, `conftest.py`, or files in a `tests`/`test`
+  folder) fails validation, so the PM's corrective retry fixes it (DEC-091).
+- Why: a criterion about tests had to be covered by some task, so the small
+  model made one for it: first `test_linked_list.py`, then, once test files
+  were rejected, `tests/helpers.py`. Without the criterion nothing pulls
+  towards a test task; the validation stops one if the model makes it
+  anyway, and a fake model can test it.
+- Alternatives: keep the criterion and give it to the task of the code
+  tested (tried: the small model still made a task of test helpers); only
+  the prompt (no guarantee); let the QA test test files (it would test
+  tests, not behaviour).
+- Code: `agents/pm_agent.py` — `SPEC_SYSTEM_PROMPT`, `TASKS_SYSTEM_PROMPT`,
+  `TaskDraft._has_python_file`, `_is_test_file`
+
 ### DEC-268 The self-evaluation defaults to the small model `openai/gpt-5.4-mini`
 - Date: 2026-12-09 · Area: Coder self-reflection (Lab 4.3, T6) · Status: accepted
 - Basis: Required (C4.5: small, fast models for the Coder); supersedes the
