@@ -1,6 +1,6 @@
 # Spec: Lab 4.3 — Response cache, model allocation and spend per agent
 
-- **Status:** approved (2026-12-09)
+- **Status:** closed (2026-12-09)
 - **Sources:** project guide (Module 4, `docs/course_reference.txt` Part A4,
   instruction 24 and the technical requirements), rubric C4.5 and the parts of
   C4.1, C4.3 and C4.4 this spec touches; regressions of C1.5, C3.1, C3.4,
@@ -414,7 +414,7 @@ Task status: todo | map | in progress | review | done
 
 - **Covers:** AC-4.3-19
 
-### R1 — Fixes from the independent review · review
+### R1 — Fixes from the independent review · done
 
 - **Covers:** AC-4.3-4, AC-4.3-9, AC-4.3-12, AC-4.3-13, AC-4.3-19,
   AC-4.3-21, AC-4.3-22, AC-4.3-23
