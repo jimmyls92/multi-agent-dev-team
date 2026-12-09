@@ -354,9 +354,25 @@ Task status: todo | map | in progress | review | done
   since the child holds the pipes open, so AC-4.4-12 has a 15 s pytest
   timeout to turn a regression into a failure.
 
-### T3 — Coder limits and result tests · todo
+### T3 — Coder limits and result tests · done
 
 - **Covers:** AC-4.4-13..AC-4.4-16
+- **Map** (approved 2026-12-09):
+  - Files: `tests/test_coder_limits.py` (new); no production change
+  - "10 calls" counts the loop calls; the planning call is extra
+    (DEC-070). The model has three replies scripted past the limit, left
+    unused, so the run stops at the limit and not at the end of the script.
+  - AC-4.4-15 runs the whole Coder and checks the workspace is unchanged
+    (a script that would leave `ran.txt` never runs); AC-4.4-16 calls
+    `result_from_messages` on invented messages, with the file on disk.
+- **Run it yourself:** `pytest -q tests/test_coder_limits.py`
+- **Review notes:** no bug found. The model reads the rebuilt OpenAI-format
+  messages (DEC-077), which carry no `status`, so AC-4.4-15 checks the error
+  text the model reads and the step marked `rejected`. With the call limit
+  raised to 11, AC-4.4-14 fails; AC-4.4-13 still stops at 10, since
+  `require_tool_call` stops nudging at the tenth call (DEC-079): two guards
+  on the same limit. With this LangChain version the order of the call-limit
+  middleware does not change either test.
 
 ### T4 — Pinned dependencies · todo
 
