@@ -1,0 +1,322 @@
+# Spec: Lab 4.3 — Response cache, model allocation and spend per agent
+
+- **Status:** approved (2026-12-09)
+- **Sources:** project guide (Module 4, `docs/course_reference.txt` Part A4,
+  instruction 24 and the technical requirements), rubric C4.5 and the parts of
+  C4.1, C4.3 and C4.4 this spec touches; regressions of C1.5, C3.1, C3.4,
+  C4.2 and C4.3. There is no lab handout: Module 4 has only Lab 4.1, and the
+  rest is split into our own specs (4.2 resilience, 4.3 cache and cost,
+  4.4 delivery). Measuring and reducing cost and latency is a later lab of its
+  own (DEC-259).
+- **Decisions:** DEC-224, DEC-230 (product, Module 4 batch); DEC-256..DEC-259
+  (product, this lab); DEC-260..DEC-263 (technical). Also DEC-200 (large
+  evaluation model), DEC-216 (`cached_tokens`), DEC-223 (open circuit),
+  DEC-233 (resilient model call). Backlog folded in: IMP-024 (smaller model
+  for the self-evaluation). Not in this spec: the provisional decisions that
+  wait on cost data (DEC-185, DEC-195), which go to the optimization lab.
+
+## Goal
+
+Every model call consults a response cache on disk with a configurable TTL: a
+repeated request inside the TTL is served from it at no cost, an expired one
+is not, and an open breaker returns a fresh entry before it returns the
+structured error. Each LLM run carries its agent and step, so LangSmith
+Monitoring can group by agent, and the root span, the run log and the cost
+report say how much each agent and each step spent and how many Coder-QA
+rounds each task took. The role-to-model allocation of C4.5 is checked, and
+the self-evaluation is measured with a small model.
+
+## Guide vs project
+
+| Guide / rubric says | Project situation | What we do |
+|---|---|---|
+| Prompt caching with a configurable TTL (instruction 24); a repeated eligible request within the TTL uses the cache, an expired one does not (C4.5) | No cache of ours; the provider's KV cache is only seen as `cached_tokens` (DEC-216) | A LangChain `BaseCache` on disk, `CACHE_TTL` (default 3600 s, `0` off), `CACHE_DIR` (DEC-224, DEC-260) |
+| — | Two caches would share the word "cached" | Ours is `response_cache_hits`; the provider's stays `cached_tokens`, "provider prompt cache (KV)" in the README (DEC-262) |
+| Open circuit returns a cached result or a structured error (C4.3) | Lab 4.2 returns the structured error only | Cache-only try on `circuit_open`; an expired entry is never returned (DEC-223, DEC-257, DEC-261) |
+| Larger model for the PM, smaller ones for Coder and QA (C4.5) | PM `openai/gpt-5.4`, Coder `openai/gpt-5.4-mini`, QA `anthropic/claude-haiku-5.5`; the Coder's self-evaluation uses `openai/gpt-5.4` (DEC-200) | Measure the self-evaluation with the small model; switch if it passes, justify if not (DEC-256, IMP-024) |
+| Per-agent token tracking (instruction 24) | The cost report already has totals per agent; LangSmith cannot group LLM runs by agent | `agent_name` on every LLM run, `step` on each call, summaries on the root span, the run log and the cost report (DEC-230, DEC-263) |
+| — | An identical request rarely repeats inside a run (ReACT messages grow; the Coder's prompt carries Chroma memories) | Hits show mostly when the same requirement runs again; the evidence runs say so |
+
+## Acceptance criteria
+
+`Origin`: `C<x>.<y>` (rubric), `lab` or `ours`.
+`Verify`: `unit` (fake model), `integration`, `llm` (real key, `--run-llm`)
+or `manual`.
+
+"Fake models" = `tests/fakes.py::ScriptedChatModel`, given the cache under
+test. "Injected clock" = `orchestration/llm_cache.py::wall_clock` patched by
+the test. "Fresh" = saved at most `CACHE_TTL` seconds ago on that clock.
+
+### The response cache (DEC-224, DEC-258, DEC-260)
+
+Tests in `tests/test_llm_cache.py`.
+
+#### AC-4.3-1 — A repeated request inside the TTL is served from the cache
+
+- **Origin:** C4.5
+- **Verify:** unit — `test_ac_4_3_1_hit_within_ttl`
+- **Given** a fake model with the cache, `CACHE_TTL=60`, and one request
+  already answered 59 s ago on the injected clock
+- **When** the same request (same model, messages and tools) is made again
+- **Then** the fake is not called, the answer equals the first one and one
+  file exists in `CACHE_DIR`
+
+#### AC-4.3-2 — An expired entry is not used and is replaced
+
+- **Origin:** C4.5
+- **Verify:** unit — `test_ac_4_3_2_expired_entry_not_used`
+- **Given** the state of AC-4.3-1 with the clock 61 s after the first answer
+- **When** the same request is made again
+- **Then** the fake is called, its new answer is returned, and the entry's
+  save time is the new one
+
+#### AC-4.3-3 — A different request misses
+
+- **Origin:** ours (DEC-260)
+- **Verify:** unit — `test_ac_4_3_3_different_request_misses`
+- **Given** one cached answer
+- **When** the request changes only its last message, only its model id, or
+  only its bound tools
+- **Then** each one calls the fake
+
+#### AC-4.3-4 — `CACHE_TTL=0` turns the cache off; bad values stop the start
+
+- **Origin:** C4.5, ours (DEC-224)
+- **Verify:** unit — `test_ac_4_3_4_ttl_setting`
+- **Given** `CACHE_TTL=0`, then the variable unset, then `-1` and `abc`
+- **When** the settings are loaded and, with `0`, the same request is made
+  twice
+- **Then** with `0` the fake is called twice and nothing is written; unset
+  gives 3600; `-1` and `abc` raise the same settings error as the other run
+  settings, naming `CACHE_TTL`
+
+#### AC-4.3-5 — A broken entry is a miss, never a failure
+
+- **Origin:** ours (DEC-260)
+- **Verify:** unit — `test_ac_4_3_5_broken_entry`
+- **Given** the entry file of a request overwritten with invalid JSON (and,
+  in a second case, valid JSON with a missing field)
+- **When** the request is made
+- **Then** the fake is called, one WARNING names the file, and the entry is
+  rewritten with the new answer
+
+#### AC-4.3-6 — A failed call stores nothing
+
+- **Origin:** ours (DEC-258)
+- **Verify:** unit — `test_ac_4_3_6_failure_not_stored`
+- **Given** a fake that raises on its first call and answers on its second
+- **When** the request is made once through `call_resilient` (one retry)
+- **Then** only the answer of the second attempt is stored, and a later
+  identical request is a hit
+
+#### AC-4.3-7 — A hit goes through the agents as a fresh answer
+
+- **Origin:** C4.5, regression C1.5, C3.1 (DEC-258)
+- **Verify:** unit — `test_ac_4_3_7_hit_replays_through_agents`
+- **Given** a `structured_call` and a Coder ReACT pass whose scripted model
+  asks for `write_file`, both run once with the cache
+- **When** they run again with the same inputs and the file deleted
+- **Then** the model is not called, `structured_call` returns the same
+  validated object, and the file exists again with the same content (the
+  tool ran)
+
+#### AC-4.3-8 — The configured chat models use the cache
+
+- **Origin:** C4.5 (DEC-260)
+- **Verify:** unit — `test_ac_4_3_8_configured_models_use_cache`
+- **Given** `CACHE_TTL=60` and `CACHE_DIR` in a temporary folder
+- **When** `get_chat_model` builds the PM, Coder, evaluation and QA models
+- **Then** each one consults the response cache with those settings, and
+  changing `CACHE_TTL` or `CACHE_DIR` applies to the next model built
+
+### Model allocation (DEC-256)
+
+#### AC-4.3-9 — Role-to-model settings
+
+- **Origin:** C4.5
+- **Verify:** unit — `tests/test_llm_cache.py::test_ac_4_3_9_role_models`
+- **Given** an environment without `PM_MODEL`, `LLM_MODEL`, `QA_MODEL` and
+  `EVALUATION_MODEL`, then one with each set
+- **When** each agent resolves its model id
+- **Then** the defaults are the ones in `.env.example` and the README table
+  (PM larger, Coder and QA smaller), and each variable overrides its own
+  agent only
+
+#### AC-4.3-10 — The self-evaluation is measured with the small model
+
+- **Origin:** C4.5, regression C3.4 (DEC-256, IMP-024)
+- **Verify:** llm — AC-3.3-41 (`tests/test_reflection.py`, planted bug) and
+  the linked-list demo, both with `EVALUATION_MODEL=openai/gpt-5.4-mini`
+- **Given** a real key
+- **When** both runs finish
+- **Then** the result is recorded in `docs/evidence/lab_4_3/evaluation_model.md`.
+  If both pass, the default `EVALUATION_MODEL` becomes the small model and
+  DEC-200 is superseded; if either fails, the default stays and the README
+  explains the critic call with this evidence
+
+### Open circuit and cache (DEC-223, DEC-257, DEC-261)
+
+Tests in `tests/test_llm_cache.py`.
+
+#### AC-4.3-11 — An open breaker returns a fresh entry without calling out
+
+- **Origin:** C4.3
+- **Verify:** unit — `test_ac_4_3_11_open_breaker_returns_cache`
+- **Given** a fresh cached answer for a request, and the breaker of that
+  model open
+- **When** the request goes through `resilient_model_call`
+- **Then** the cached answer is returned, the fake is not called, and the
+  breaker is still open with its failure count unchanged
+
+#### AC-4.3-12 — An open breaker with no fresh entry gives the structured error
+
+- **Origin:** C4.3, C4.5 (DEC-257)
+- **Verify:** unit — `test_ac_4_3_12_open_breaker_without_entry`
+- **Given** the breaker open, and either no entry or an expired one
+- **When** the request goes through `resilient_model_call` (and, in a third
+  case, the Coder's plan call)
+- **Then** a `StructuredError` with class `circuit_open` is raised, the fake
+  is not called and no file changes
+
+### Hits are visible and apart from the KV cache (DEC-262)
+
+#### AC-4.3-13 — A hit costs 0 and is counted apart
+
+- **Origin:** C4.4, C4.5
+- **Verify:** unit — `tests/test_usage.py::test_ac_4_3_13_hit_counted_apart`
+- **Given** a run of the team graph with fakes where the PM's two calls are
+  hits and the rest are not
+- **When** the run ends
+- **Then** the PM's usage records have 0 tokens and 0 cost, the PM's
+  `response_cache_hits` is 2 in its span metadata, its run-log line and the
+  cost report, `cached_tokens` is unchanged by the hits, the report's totals
+  still equal the sum of its records, and no field of ours is named `cached`
+
+### Spend per agent and per step (DEC-230, DEC-263)
+
+Tests in `tests/test_tracing.py` unless said otherwise.
+
+#### AC-4.3-14 — Every LLM run carries its agent
+
+- **Origin:** ours (DEC-230), C4.1
+- **Verify:** unit — `test_ac_4_3_14_llm_runs_carry_agent`
+- **Given** a run of the team graph with fakes and a callback that records
+  each chat model run's metadata
+- **When** the run ends
+- **Then** every chat model run has `agent_name` in its metadata: `pm` for
+  the PM's calls, `coder` for the plan, the ReACT calls and the
+  self-evaluation, `qa` for the QA's
+
+#### AC-4.3-15 — Every LLM run carries its step
+
+- **Origin:** ours (DEC-230, DEC-263)
+- **Verify:** unit — `test_ac_4_3_15_llm_runs_carry_step`
+- **Given** the run of AC-4.3-14 with one task reviewed twice by the QA
+- **When** the run ends
+- **Then** the PM's runs have `step` `spec` and `tasks`; the Coder's `plan`,
+  `react` and `reflect`; the QA's `review_1` and `review_2`; and each
+  `UsageRecord` keeps the step of its call
+
+#### AC-4.3-16 — The summaries reach the root span, the run log and the report
+
+- **Origin:** ours (DEC-230), C4.4
+- **Verify:** unit — `test_ac_4_3_16_spend_summaries`
+- **Given** the run of AC-4.3-15
+- **When** the run ends
+- **Then** the root span metadata, the `run_finished` line and the cost
+  report have the same `usage_by_agent` (per `pm`, `coder`, `qa`: prompt and
+  completion tokens, `llm_calls`, `tool_calls`, `response_cache_hits`, cost),
+  `tokens_by_step`, `qa_rounds` (2) and `rounds_by_task` (`{task_1: 2}`), and
+  the root's totals equal the cost report's
+
+#### AC-4.3-17 — Monitoring groups by agent on a real run
+
+- **Origin:** ours (DEC-230)
+- **Verify:** manual — a real run with tracing on
+- **Given** the run's project in LangSmith
+- **When** a Monitoring chart of tokens or cost is grouped by the metadata
+  key `agent_name`
+- **Then** it shows `pm`, `coder` and `qa`; a screenshot or the chart's
+  numbers go to `docs/evidence/lab_4_3/`. If Monitoring cannot group by
+  metadata, the evidence says so and the root span summaries stand alone
+
+### Live evidence and docs
+
+#### AC-4.3-18 — Hit and expiry on real runs
+
+- **Origin:** C4.5
+- **Verify:** llm — `main.py` with the same requirement twice, `CACHE_TTL=3600`;
+  then a third time after the entries expired (`CACHE_TTL` lowered)
+- **Given** an empty `CACHE_DIR`
+- **When** the three runs finish
+- **Then** the second run's cost report has `response_cache_hits` > 0 for the
+  PM and a lower cost than the first; the third has none; logs and reports go
+  to `docs/evidence/lab_4_3/`
+
+#### AC-4.3-19 — The README says what is built
+
+- **Origin:** C4.5, C5.3
+- **Verify:** manual — review
+- **Given** the README
+- **When** it is read
+- **Then** it has: the cache (what is cached, `CACHE_TTL`, `CACHE_DIR`, how to
+  turn it off, that the tools still run); the difference between
+  `response_cache_hits` and the provider prompt cache (KV, `cached_tokens`);
+  the role-to-model table with the outcome of AC-4.3-10; and how to see spend
+  per agent in the root span, the cost report and Monitoring. `.env.example`
+  lists `CACHE_TTL` and `CACHE_DIR`, and `.gitignore` excludes `CACHE_DIR`
+
+## Tasks
+
+Each task covers at least one AC, is reviewable in ~15 minutes and ends in one commit.
+Task status: todo | map | in progress | review | done
+
+### T1 — The response cache on disk · review
+
+- **Covers:** AC-4.3-1..AC-4.3-6
+- **Map** (approved 2026-12-09):
+  - Files: `orchestration/llm_cache.py` (new), `orchestration/settings.py`
+    (modified), `tests/test_llm_cache.py` (new), `tests/fakes.py` (modified:
+    the fake's model id is part of the cache key, as `ChatOpenAI`'s `model`)
+  - `ResponseCache(folder, ttl)` — LangChain `BaseCache`: `lookup` returns a
+    fresh entry, `update` stores an answer that ended well, `clear` removes
+    the entries
+  - `CacheEntry`, `StoredGeneration` — Pydantic models of an entry file
+  - `load_cache_settings(env) -> CacheSettings` — `CACHE_TTL` (3600, >= 0),
+    `CACHE_DIR` (`.llm_cache`)
+- **Run it yourself:** `pytest -q tests/test_llm_cache.py`
+- **Review notes:** the two unknowns of DEC-260 were checked first: an
+  `AIMessage` with tool calls survives the disk, and LangChain's key changes
+  with the bound tools. Entries are stored with `message_to_dict`, not
+  `langchain_core.load` (beta, rebuilds arbitrary classes from a file); one
+  file per entry, written atomically; fresh means age in `[0, ttl]`, so a
+  save time in the future is expired; `CACHE_TTL=0` neither reads nor writes.
+
+### T2 — The agents use the cache · todo
+
+- **Covers:** AC-4.3-7, AC-4.3-8, AC-4.3-9
+
+### T3 — Open breaker returns a fresh entry · todo
+
+- **Covers:** AC-4.3-11, AC-4.3-12
+
+### T4 — Hits counted apart from the KV cache · todo
+
+- **Covers:** AC-4.3-13
+
+### T5 — Agent and step on every LLM run, spend summaries · todo
+
+- **Covers:** AC-4.3-14, AC-4.3-15, AC-4.3-16
+
+### T6 — Live evidence and the evaluation model · todo
+
+- **Covers:** AC-4.3-10, AC-4.3-17, AC-4.3-18
+
+### T7 — README and configuration · todo
+
+- **Covers:** AC-4.3-19
+
+## Independent review
+
+- **Date:**
+- **Findings and triage:** fix (→ task R1) | discard (reason) | backlog (IMP-NNN)

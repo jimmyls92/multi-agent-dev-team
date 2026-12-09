@@ -65,6 +65,18 @@ class ScriptedChatModel(GenericFakeChatModel):
         self.replies = list(replies)
         self.calls = []
 
+    @property
+    def _identifying_params(self) -> dict[str, Any]:
+        """Returns the parameters that identify the model: its model id.
+
+        LangChain builds the response cache key from them, as it does with
+        ``ChatOpenAI``'s ``model`` (DEC-260).
+
+        Returns:
+            ``{"model_name": ...}``.
+        """
+        return {"model_name": self.model_name}
+
     def bind_tools(self, *args: Any, **kwargs: Any) -> "ScriptedChatModel":
         """Returns the model itself; the scripted replies already hold the tool calls.
 

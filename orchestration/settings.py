@@ -1,6 +1,7 @@
 """Settings of a run, read from the environment when it starts (DEC-180).
 
-Every value is an integer; timeouts and delays are in seconds (DEC-190).
+Every value is an integer, except the cache folder; timeouts and delays
+are in seconds (DEC-190).
 ``int_setting`` is the shared reader, also used by the QA.
 
 Typical usage example:
@@ -10,6 +11,7 @@ Typical usage example:
 """
 
 from collections.abc import Mapping
+from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
@@ -91,6 +93,41 @@ def load_llm_timeout(env: Mapping[str, str]) -> int:
         ValueError: If the value is not an integer of at least 1.
     """
     return int_setting(env, "LLM_TIMEOUT", default=60, minimum=1)
+
+
+class CacheSettings(BaseModel):
+    """Settings of the response cache (C4.5, DEC-224).
+
+    Attributes:
+        ttl: Seconds an answer stays fresh; 0 turns the cache off.
+        folder: Folder of the entry files, outside git and the Docker image.
+    """
+    model_config = ConfigDict(frozen=True)
+
+    ttl: int
+    folder: Path
+
+
+def load_cache_settings(env: Mapping[str, str]) -> CacheSettings:
+    """Returns the response cache's settings from the environment.
+
+    Kept apart from ``RunSettings`` because the chat models need them
+    outside a run (DEC-260).
+
+    Args:
+        env: Environment variables, usually ``os.environ``.
+
+    Returns:
+        ``CACHE_TTL`` (default 3600, at least 0) and ``CACHE_DIR`` (default
+        ``.llm_cache``).
+
+    Raises:
+        ValueError: If ``CACHE_TTL`` is not an integer of at least 0.
+    """
+    return CacheSettings(
+        ttl=int_setting(env, "CACHE_TTL", default=3600, minimum=0),
+        folder=Path(env.get("CACHE_DIR") or ".llm_cache"),
+    )
 
 
 def load_run_settings(env: Mapping[str, str]) -> RunSettings:

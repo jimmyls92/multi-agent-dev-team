@@ -5355,3 +5355,152 @@ A decision can mix bases; then each part states its own.
 - Alternatives: keep `transient` only (risks C4.2 under a forced generic
   failure); change the lab's tools to raise (touches Module 1 behaviour).
 - Code: `tools/handlers.py::_infrastructure_retried`
+
+### DEC-256 The self-evaluation is measured with a small model before C4.5 is claimed
+- Date: 2026-12-09 · Area: Cost (Lab 4.3) · Status: accepted
+- Basis: Required (C4.5: smaller, faster models for the Coder and the QA);
+  risk to C3.4 if the critique misses bugs
+- Context: the Coder's ReACT passes use the small `LLM_MODEL`, but its
+  self-evaluation before the QA uses `EVALUATION_MODEL=openai/gpt-5.4`
+  (DEC-200), because the small model missed bugs. An assessor can read this
+  as a large model in the Coder's path (IMP-024).
+- Decision: in Lab 4.3, run the planted-bug test (AC-3.3-41) and the
+  linked-list demo with a small model as `EVALUATION_MODEL`. If both pass,
+  the default becomes the small model and DEC-200 is superseded; if not, the
+  large model stays and the README and the cost report justify it as the
+  critic call, with the failed measurement as evidence.
+- Why: removes the C4.5 risk if the small model is good enough, at the cost
+  of 2-3 real runs; closes IMP-024 either way.
+- Alternatives: keep the large model and only justify it (the C4.5 risk
+  stays).
+- Code: pending (Lab 4.3)
+
+### DEC-257 An open breaker never returns an expired cache entry
+- Date: 2026-12-09 · Area: Resilience and cost (Lab 4.3) · Status: accepted
+- Basis: Required (C4.5: an expired entry is no longer used; C4.3: cache or
+  structured error); refines DEC-223
+- Context: when the breaker is open, C4.3 allows returning a cached result;
+  the entry for that request may have expired.
+- Decision: an open breaker returns a cached response only if it is inside
+  `CACHE_TTL`; otherwise it returns the `StructuredError` of DEC-223. There is
+  no stale fallback anywhere.
+- Why: one rule for the TTL, so the assessor never sees an expired entry in
+  use.
+- Alternatives: serve stale entries during an outage (common pattern, but it
+  contradicts the C4.5 expiry check).
+- Code: pending (Lab 4.3)
+
+### DEC-258 Every successful LLM call is cacheable; tools still run
+- Date: 2026-12-09 · Area: Cost (Lab 4.3) · Status: accepted
+- Basis: Preferred; refines DEC-224
+- Context: DEC-224 caches the response to an exact request; which calls are
+  eligible was open.
+- Decision: the PM, the Coder's ReACT passes, the self-evaluation and the QA
+  are all cacheable. Only responses that end well are stored: errors and
+  outputs rejected by Pydantic are not. A cached response that asks for a tool
+  still runs that tool, so written files and test results stay real.
+- Why: one rule for every agent; replaying the model's answer never fakes an
+  execution. Hits come mostly from repeating the same requirement, since
+  ReACT messages grow inside a run.
+- Alternatives: cache only the PM and the QA (fewer hits, two rules).
+- Code: pending (Lab 4.3)
+
+### DEC-259 Cost and latency experiments go to a final lab of their own
+- Date: 2026-12-09 · Area: Cost (Lab 4.3 scope) · Status: accepted
+- Basis: Preferred (the rubric asks for no optimization report, C4.5)
+- Context: the Module 4 plan put "optimization with LangSmith, then
+  experimentation" at the end of Lab 4.3.
+- Decision: Lab 4.3 covers the cache (DEC-224, DEC-257, DEC-258), the spend
+  per agent (DEC-230) and the evaluation model (DEC-256). Measuring and
+  reducing cost and, above all, the model's latency is a separate last lab,
+  after Lab 4.4. The provisional decisions that wait on cost data (DEC-185,
+  DEC-195, DEC-200 beyond DEC-256) are revisited there.
+- Why: the user wants one focused optimization pass once the system is
+  complete and deployed.
+- Alternatives: a small measurement inside Lab 4.3 (2-3 runs).
+- Code: —
+
+### DEC-260 The response cache is a LangChain `BaseCache` on disk with a TTL
+- Date: 2026-12-09 · Area: Cost (Lab 4.3, technical) · Status: accepted
+- Basis: Preferred; implements DEC-224 and DEC-258
+- Context: the model is called from `create_agent` (ReACT, `structured_call`)
+  and from one direct `with_structured_output` (the Coder's plan). A cache in
+  our own middleware would miss the plan and would have to rebuild the
+  structured output by hand.
+- Decision: `orchestration/llm_cache.py` defines a `BaseCache` subclass that
+  LangChain's chat models consult before calling the provider. Its key is the
+  one LangChain computes (the messages, ids removed, and the model string with
+  its parameters and bound tools); each entry is one JSON file in `CACHE_DIR`
+  with its save time. `lookup` ignores an entry older than `CACHE_TTL` (wall
+  clock, patchable in tests) and validates the file with Pydantic as external
+  input: a broken file is a miss with one WARNING, never a failure. Only
+  answers the model ended well are stored; an output rejected later by
+  Pydantic is not replayed, because the agents re-validate every answer.
+  `CACHE_TTL=0` turns the cache off.
+- Why: one point covers every model call; a hit comes back as the same
+  `AIMessage`, so `ToolStrategy`, `with_structured_output` and the tools run
+  as with a fresh answer; LangSmith still shows the call.
+- Details (T1): an entry keeps only AI messages, written with
+  `message_to_dict` (not `langchain_core.load`, which is beta and rebuilds
+  arbitrary classes from a file); one file per entry named after the
+  sha256 of the key, written through a temporary file and `os.replace`;
+  fresh means an age in `[0, CACHE_TTL]`, so a save time in the future is
+  expired; `CACHE_DIR` defaults to `.llm_cache`.
+- Alternatives: our own `wrap_model_call` cache (misses the plan, rebuilds
+  `structured_response`); LangChain's `SQLiteCache` (no TTL).
+- Code: `orchestration/llm_cache.py::ResponseCache`;
+  `orchestration/settings.py::load_cache_settings`; wired into the chat
+  models in T2
+
+### DEC-261 With the breaker open, the call is tried once against the cache only
+- Date: 2026-12-09 · Area: Resilience and cost (Lab 4.3, technical) · Status: accepted
+- Basis: Preferred; implements the cache branch of DEC-223 with DEC-257
+- Context: LangChain looks up the cache inside the model call, and the
+  breaker refuses that call before it starts, so an open breaker would never
+  reach the cache.
+- Decision: when a model call meets `circuit_open`, it is tried once more in
+  cache-only mode (a context variable the cache reads): a fresh entry is
+  returned; a miss raises inside `lookup`, before any request leaves, and the
+  original `StructuredError` is raised. An expired entry is a miss (DEC-257).
+  The breaker learns nothing from this try.
+- Why: C4.3's "cached result" without letting an open breaker reach the
+  network. Mostly the PM and the QA benefit: the Coder's prompt carries
+  memories from Chroma that change from run to run.
+- Alternatives: only the structured error (meets C4.3 alone, but drops part
+  of DEC-223).
+- Code: pending (Lab 4.3)
+
+### DEC-262 Our cache hits are named apart from the provider's KV cache
+- Date: 2026-12-09 · Area: Cost and observability (Lab 4.3, technical) · Status: accepted
+- Basis: Preferred; refines DEC-224 and DEC-216
+- Context: two caches exist: ours (whole answers on disk, DEC-224) and the
+  provider's KV cache (part of the prompt priced cheaper, reported as
+  `cached_tokens`, DEC-216). One word for both would mislead the reader of the
+  report.
+- Decision: a hit of our cache comes back with 0 tokens, a cost of 0 and the
+  mark `response_cache_hit: true` in its response metadata; the usage
+  recorder counts it as `response_cache_hits` per agent, in the span, the run
+  log and the cost report, and the totals still reconcile (C4.4). The word
+  `cached` alone is never used for our cache. `cached_tokens` keeps its
+  meaning and the README calls it "provider prompt cache (KV)".
+- Why: each number says which cache it is about.
+- Alternatives: `cached` (clashes with `cached_tokens`).
+- Code: pending (Lab 4.3)
+
+### DEC-263 `agent_name` rides on the graph nodes; the step on each call's config
+- Date: 2026-12-09 · Area: Observability (Lab 4.3, technical) · Status: accepted
+- Basis: Preferred; implements point (2) of DEC-230 with a simpler mechanism
+- Context: DEC-230 proposed opening a tracing context in the guard so each
+  LLM run carries `agent_name`. LangGraph already passes the metadata given to
+  `add_node` to every run inside the node.
+- Decision: the team graph registers each node with
+  `metadata={"agent_name": ...}` (`reflect` is `coder`); the step (`spec`,
+  `tasks`, `plan`, `react`, `reflect`, `review_n`) goes in the `config` of the
+  call that makes it, and each `UsageRecord` keeps it. At the end of the run
+  `usage_by_agent`, `tokens_by_step`, `qa_rounds` and `rounds_by_task` are
+  built from the records and go to the root span, `run_finished` and the cost
+  report; a test checks that the root totals match the cost report.
+- Why: no runtime code for the agent name; one source of numbers for the
+  three outputs.
+- Alternatives: a tracing context in the guard (DEC-230's first idea).
+- Code: pending (Lab 4.3)
