@@ -70,11 +70,13 @@ specification you receive into coding tasks for a coding agent.
 - Every task creates or changes Python code that can be checked by running a script, so
   its files include at least one .py file. Dependency lists and configuration are never
   tasks of their own: list such files in a coding task's files.
-- Plan only code tasks. Never a documentation task (docstrings, comments, README or
-  other .md/.rst/.txt files, usage examples, type hints) and never a task that only
-  verifies, reviews or audits code an earlier task wrote. Each title starts with a
-  verb that builds behaviour (Implement, Add, Create, Handle, Support, Validate ...),
-  and each task has acceptance criteria that call its code and check what it does.
+- Plan only code tasks. Never a documentation task (README, CHANGELOG, docs/ folder,
+  docstrings, comments, usage examples, type hints), never a testing task (writing,
+  running or checking tests) and never a task that only verifies, reviews or audits
+  code an earlier task wrote, even when the requirement mentions documentation or
+  tests. Each title starts with a verb that builds behaviour (Implement, Add, Create,
+  Handle, Support, Validate ...), and each task has acceptance criteria that call its
+  code and check what it does.
 - Never create tests: a separate QA agent writes and runs pytest tests for every task.
   No task writes test files, test helpers or a tests/ folder, and no task is about
   testing; files lists only the project's own code.
@@ -134,32 +136,29 @@ def _is_test_file(path: str) -> bool:
     return in_tests or name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py"
 
 
-DOCUMENTATION_SUFFIXES = (".md", ".rst", ".txt")
-DEPENDENCY_LISTS = ("requirements", "constraints")
-NON_CODE_VERBS = ("document", "describe", "explain", "comment", "annotate", "verify",
-                  "review", "audit", "check", "test", "polish")
-DOCUMENTATION_TERMS = re.compile(
-    r"docstring|documentation|documented|readme|comment|usage example|type hint|annotation",
-    re.IGNORECASE,
-)
+DOCUMENTATION_NAMES = ("README", "CHANGELOG", "CONTRIBUTING", "LICENSE", "NOTES", "AUTHORS")
+"""File names that are documentation whatever their extension (DEC-290)."""
+
+DOCUMENTATION_TERMS = re.compile(r"\b(readme|docstrings?|type hints?|usage examples?)\b", re.IGNORECASE)
+"""Words that only a documentation task checks (DEC-290)."""
 
 
 def _is_documentation_file(path: str) -> bool:
-    """Returns whether a task file is documentation (DEC-289).
+    """Returns whether a file is project documentation (DEC-290).
 
     Args:
-        path: A file path from a task.
+        path: Relative path of a file.
 
     Returns:
-        True for ``.md``, ``.rst`` and ``.txt`` files and anything under
-        ``docs/``; a dependency list (``requirements*.txt``,
-        ``constraints*.txt``) is not documentation.
+        True for README, CHANGELOG, CONTRIBUTING, LICENSE, NOTES and AUTHORS
+        with any extension, and for any file in a top-level ``docs`` folder.
+        A data or example file such as ``example.md`` is not documentation.
     """
-    normalized = path.replace("\\", "/").lower()
-    name = PurePosixPath(normalized).name
-    if name.startswith(DEPENDENCY_LISTS) and name.endswith(".txt"):
+    parts = PurePosixPath(path.replace("\\", "/").lstrip("./")).parts
+    if not parts:
         return False
-    return normalized.endswith(DOCUMENTATION_SUFFIXES) or normalized.startswith("docs/") or "/docs/" in normalized
+    stem = parts[-1].split(".")[0].upper()
+    return stem in DOCUMENTATION_NAMES or (len(parts) > 1 and parts[0] == "docs")
 
 
 class TaskDraft(BaseModel):
@@ -198,7 +197,7 @@ class TaskDraft(BaseModel):
         if not any(f.endswith(".py") for f in files):
             raise ValueError(
                 f"files {files} have no .py file: every task must create or change "
-                "Python code; put dependency or documentation files in a coding task"
+                "Python code; put dependency or configuration files in a coding task"
             )
         # DEC-267: the QA writes the tests; a tests-only task leaves it nothing to test.
         code = [f for f in files if f.endswith(".py") and not _is_test_file(f)]
@@ -219,32 +218,28 @@ class TaskDraft(BaseModel):
 
     @model_validator(mode="after")
     def _is_code_task(self) -> "TaskDraft":
-        """Returns the task if it writes code with behaviour (DEC-289).
+        """Returns the task if it is not documentation (DEC-290).
 
         Returns:
             The same task.
 
         Raises:
-            ValueError: If a file is documentation, the title starts with a
-                documentation or review verb, or every acceptance criterion
-                is about documentation.
+            ValueError: If a file is documentation (README, CHANGELOG,
+                LICENSE ..., or under the top-level ``docs`` folder), or the
+                title or a criterion is about a README, docstrings, type
+                hints or a usage example.
         """
-        rule = ("the PM plans only code tasks: every task writes or changes code whose "
-                "behaviour its criteria check")
+        # DEC-290: only signals no code task shares; any other word is left to the prompt.
         docs = [f for f in self.files if _is_documentation_file(f)]
-        if docs:
-            raise ValueError(f"files {docs} are documentation; {rule}, and no task writes "
-                             "documentation files")
-        words = self.title.split()
-        verb = words[0].lower().strip(".,:;") if words else ""
-        if verb in NON_CODE_VERBS:
-            raise ValueError(f"title {self.title!r} starts with {words[0]!r}, a documentation or "
-                             f"review task; {rule}: start the title with a verb that builds "
-                             "behaviour, or merge the work into the task that writes that code")
-        criteria = [" ".join((c.given, c.when, c.then)) for c in self.acceptance_criteria]
-        if all(DOCUMENTATION_TERMS.search(text) for text in criteria):
-            raise ValueError(f"the criteria of {self.title!r} only check documentation; {rule}: "
-                             "add criteria that call the code and check its result")
+        texts = [self.title] + [f"{c.given} {c.when} {c.then}" for c in self.acceptance_criteria]
+        terms = sorted({m.lower() for t in texts for m in DOCUMENTATION_TERMS.findall(t)})
+        if docs or terms:
+            found = ", ".join(docs + terms)
+            raise ValueError(
+                f"task '{self.title}' is documentation ({found}): plan only code tasks; "
+                "drop README, CHANGELOG, docs/ files and criteria about docstrings, "
+                "type hints or usage examples, and keep only code its criteria call"
+            )
         return self
 
 

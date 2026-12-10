@@ -48,12 +48,14 @@ def test_ac_4_4_23_dockerfile():
     assert 'exec setpriv --reuid=app --regid=app --init-groups "$@"' in script
     # setpriv keeps root's HOME; the embedding model is cached under app's.
     assert "export HOME=/home/app" in script
+    # DEC-291: a folder the host user already owns keeps its owner.
+    assert 'if [ "$(stat -c %u "/app/$folder")" = "0" ]; then' in script
     for folder in RECORDS:
         assert folder in script, folder
 
     ignored = {line.strip().rstrip("/") for line in
                (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()}
-    for entry in [".env", ".llm_cache", ".chroma", ".venv", ".git", *RECORDS]:
+    for entry in [".env*", "!.env.example", ".llm_cache", ".chroma", ".venv", ".git", *RECORDS]:
         assert entry in ignored, entry
 
 

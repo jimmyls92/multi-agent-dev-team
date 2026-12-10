@@ -276,7 +276,7 @@ def test_ac_4_4_28_scaffolding_task_retried(scaffolding):
     state = _run(model)
 
     assert len(model.calls) == 3
-    assert "behaviour" in _text(model.calls[2][-1:])
+    assert "only packaging" in _text(model.calls[2][-1:])
     assert state.error == ""
     assert [t.files for t in state.tasks] == [["app.py"], ["app.py"]]
 
@@ -291,18 +291,46 @@ def test_ac_4_4_28_code_with_its_package_accepted():
     assert state.tasks[1].files == ["bst/tree.py", "bst/__init__.py"]
 
 
-DOCS_ONLY = [{"given": "the module", "when": "it is read", "then": "its docstring shows a usage example"}]
+@pytest.mark.parametrize("changes", [
+    {"title": "Implement comment endpoints", "acceptance_criteria": [
+        {"given": "a post", "when": "POST /posts/1/comments", "then": "the comment is stored"},
+        {"given": "a stored comment", "when": "GET /posts/1/comments", "then": "it lists the comment"}]},
+    {"title": "Implement annotation store", "acceptance_criteria": [
+        {"given": "an empty store", "when": "add_annotation(1, 'note')", "then": "get_annotations(1) == ['note']"}]},
+    {"title": "Check password strength"},
+    {"title": "Test-drive the parser"},
+    {"files": ["counter.py", "sample.txt"]},
+    {"files": ["markdown.py", "example.md"]},
+    {"files": ["src/docs/parser.py"]},
+    {"files": ["app.py", "requirements.txt"]},
+])
+def test_ac_4_4_29_code_task_never_rejected_for_its_words(changes):
+    code = {**_draft(2, ["REQ-2", "REQ-3"]), **changes}
+    model = ScriptedChatModel([_spec_reply(), _tasks_reply([_draft(1, ["REQ-1"]), code])])
+
+    state = _run(model)
+
+    assert len(model.calls) == 2
+    assert state.error == ""
+    assert state.tasks[1].title == code["title"]
+    assert state.tasks[1].files == code["files"]
 
 
 @pytest.mark.parametrize("changes", [
     {"files": ["app.py", "README.md"]},
-    {"files": ["app.py", "docs/usage.rst"]},
-    {"title": "Document usage and duplicate behaviour in the module docstring"},
-    {"title": "Verify deterministic duplicate insertion semantics in code paths"},
-    {"title": "Review the API for edge cases"},
-    {"title": "Add a library usage example", "acceptance_criteria": DOCS_ONLY},
+    {"files": ["app.py", "docs/usage.md"]},
+    {"files": ["cli.py", "CHANGELOG.md"]},
+    {"files": ["cli.py", "LICENSE"]},
+    {"acceptance_criteria": [
+        {"given": "the project", "when": "a user opens the README", "then": "it shows python app.py"}]},
+    {"title": "Add docstrings to the parser", "acceptance_criteria": [
+        {"given": "parser.py", "when": "help(parse) is read", "then": "every function has a docstring"}]},
+    {"acceptance_criteria": [
+        {"given": "app.py", "when": "mypy runs", "then": "every function has type hints"}]},
+    {"acceptance_criteria": [
+        {"given": "the module", "when": "the usage example runs", "then": "it prints 3"}]},
 ])
-def test_ac_4_4_29_documentation_task_retried(changes):
+def test_ac_4_4_31_documentation_task_retried(changes):
     docs = {**_draft(2, ["REQ-2", "REQ-3"]), **changes}
     first = _tasks_reply([_draft(1, ["REQ-1"]), docs], "tasks_1")
     model = ScriptedChatModel([_spec_reply(), first, _valid_tasks("tasks_2")])
@@ -310,31 +338,9 @@ def test_ac_4_4_29_documentation_task_retried(changes):
     state = _run(model)
 
     assert len(model.calls) == 3
-    assert "only code tasks" in _text(model.calls[2][-1:])
+    assert "documentation" in _text(model.calls[2][-1:])
     assert state.error == ""
-    assert [t.title for t in state.tasks] == ["Task 1", "Task 2"]
-
-
-def test_ac_4_4_29_code_task_with_its_dependency_list_accepted():
-    code = {**_draft(2, ["REQ-2", "REQ-3"]), "files": ["app.py", "requirements.txt"]}
-    model = ScriptedChatModel([_spec_reply(), _tasks_reply([_draft(1, ["REQ-1"]), code])])
-
-    state = _run(model)
-
-    assert len(model.calls) == 2
-    assert state.tasks[1].files == ["app.py", "requirements.txt"]
-
-
-def test_ac_4_4_29_code_task_with_a_docs_criterion_accepted():
-    criteria = [*DOCS_ONLY, {"given": "a tree", "when": "insert(3) then search(3)", "then": "it returns True"}]
-    code = {**_draft(2, ["REQ-2", "REQ-3"]), "title": "Add search with documented behaviour",
-            "acceptance_criteria": criteria}
-    model = ScriptedChatModel([_spec_reply(), _tasks_reply([_draft(1, ["REQ-1"]), code])])
-
-    state = _run(model)
-
-    assert len(model.calls) == 2
-    assert state.tasks[1].title == "Add search with documented behaviour"
+    assert [t.files for t in state.tasks] == [["app.py"], ["app.py"]]
 
 
 def _eleven_tasks() -> AIMessage:

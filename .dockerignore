@@ -1,5 +1,6 @@
 # Nothing secret or made by a run enters the image (C4.6, C4.8, DEC-282).
-.env
+.env*
+!.env.example
 .llm_cache
 .chroma
 .chroma-test
