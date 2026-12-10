@@ -5,8 +5,9 @@ Institute): an autonomous software team of LLM agents that takes a natural
 language requirement and produces tested, working Python code, with no human
 intervention after the first prompt.
 
-The project is built one module at a time. **Current state: Module 4 —
-Production v4.0**: a PM Agent turns the requirement into a spec and at most
+The project is built one module at a time. **Current state: final system,
+Modules 1–4 complete (Production v4.0), with the integration, validation,
+code and documentation of Module 5 (C5.1–C5.4)**: a PM Agent turns the requirement into a spec and at most
 8 tasks; for each task the Coder Agent (Module 1: two-tier memory, validated
 tools, ReACT loop, structured output) writes the code, evaluates its own
 version and improves it, and sends it to a QA & Debugger Agent that writes
@@ -403,7 +404,7 @@ described in [`.env.example`](.env.example) with its default.
 
 | Group | Variables |
 |---|---|
-| Provider and models | `OPENROUTER_API_KEY` (required), `LLM_MODEL`, `PM_MODEL`, `QA_MODEL`, `EVALUATION_MODEL`, `LLM_TIMEOUT` |
+| Provider and models | `OPENROUTER_API_KEY` (required), `OPENROUTER_BASE_URL`, `LLM_MODEL`, `PM_MODEL`, `QA_MODEL`, `EVALUATION_MODEL`, `LLM_TIMEOUT` |
 | Memory | `SLIDING_WINDOW_SIZE`, `MEMORY_TOP_K`, `CHROMA_PATH`; `CHROMA_HOST` and `CHROMA_PORT` for a Chroma server (set by `docker-compose.yml`) |
 | Tools and workspaces | `EXEC_TIMEOUT` (10 s), `QA_TEST_TIMEOUT`, `READ_MAX_CHARS`, `CODER_WORKSPACE_DIR`, `QA_WORKSPACE_DIR`, `MCP_TIMEOUT` |
 | Loop limits | `QA_MAX_ITERATIONS` (5), `QA_MAX_ATTEMPTS`, `RUN_TIMEOUT`, `REFLECTION_MAX_ROUNDS` |
@@ -419,6 +420,8 @@ flowchart TD
     PM -->|"tasks and no error"| CODER["coder<br/>Coder Agent: one ReACT pass<br/>(task sent back, else next pending)"]
     PM -->|"error or no tasks"| END([END])
     CODER -->|"pass ended"| REFLECT["reflect<br/>self-evaluation, improvement,<br/>best version"]
+    CODER -->|"pass failed after writing files"| QA
+    CODER -->|"task closed by a Coder failure:<br/>next pending task"| CODER
     REFLECT -->|"A2A review_request"| QA["qa<br/>QA Agent: pytest tests"]
     QA -->|"fix_instruction: same task<br/>approved / unresolved: next task"| CODER
     QA -->|"no task open"| END
@@ -591,9 +594,9 @@ The `reflect` node runs after every Coder pass and before every QA review
    best one on disk** and send it to the QA. A worse improvement is never
    sent (DEC-182, DEC-196).
 
-A version with only Low bugs (or none) is sent unchanged: an improvement
-pass costs up to 11 LLM calls, and annotations, style and docstrings are
-not what the QA's tests check (DEC-182). The log shows every step
+A version with no bug is sent unchanged; any bug, Low included, starts an
+improvement pass, so the critique always drives the revision (DEC-201,
+which replaced DEC-182's High/Medium-only trigger). The log shows every step
 (`critique v0: C2 High logic_error ...`, `v0: 1 High, 0 Medium, 2 Low`,
 `v1: 0 High, 0 Medium, 0 Low`, `sent v1`). Evidence that the critique
 drives a revision and the revised artifact is the one sent: the
@@ -787,7 +790,7 @@ AC-3.3-30 of `docs/specs/lab_3_3_a2a_loop.md`).
 | PM | `test_pm_agent.py`, `test_llm_helpers.py` | Spec and task schemas (every task has a `.py` file; no task of only tests or packaging, DEC-267, DEC-286; no documentation task, while a code task is never rejected for its words, DEC-290), the corrective retry, consolidation of more than 8 tasks with every criterion still covered |
 | Shared state and A2A | `test_state.py`, `test_a2a.py`, `test_qa_report.py` | Invalid values are rejected and the state survives a JSON round trip; A2A messages with an unknown intent or agent, `sender == receiver`, a wrong payload or a wrong `correlation_id` are rejected; the **QA issue schema** and its computed `approved` |
 | Coder node | `test_coder_node.py`, `test_coder_passes.py` | One task per step: its prompt, status, result and accumulated code; the prompts of first, improvement and correction passes |
-| Self-reflection | `test_reflection.py` | The rubric schema, kind → severity, the ranking, improvement only on High/Medium bugs, the best version restored and sent, an unavailable evaluation |
+| Self-reflection | `test_reflection.py` | The rubric schema, kind → severity, the ranking, improvement on any bug (Low included, DEC-201), the best version restored and sent, an unavailable evaluation |
 | QA | `test_qa_agent.py` | Real pytest runs on mocked code input: correct code approved, failing tests become High issues with their fix and code, broken drafts retried, timeouts, the Coder's folder untouched |
 | Graph and loop | `test_pipeline.py`, `test_integration_pm.py`, `test_integration_coder.py`, `test_integration_pipeline.py`, `test_integration_loop.py`, `test_loop_settings.py` | The PM → Coder handoff in one graph; **loop success** (AC-3.3-29), **loop max iterations**: exactly `QA_MAX_ITERATIONS` reviews, task failed, run partially completed (AC-3.3-30); QA feedback driving a revision with the real QA (AC-3.3-31); QA failure retried, protocol error, next task after a failure, out of time; loop settings from the environment |
 | Entry point | `test_main.py`, `test_node_guard.py` | Output, final report, `RESULT:` verdict and exit codes; a node that raises ends the run with `RESULT: error`, never a traceback |
@@ -1033,10 +1036,10 @@ Specs: [`docs/specs/lab_3_1_mcp_server.md`](docs/specs/lab_3_1_mcp_server.md),
 
 **C3.4 Self-reflection**
 - A `reflect` node between the Coder and the QA evaluates every version
-  against a rubric, improves it on High/Medium bugs and sends the best —
-  DEC-172, DEC-177, DEC-182, DEC-183, DEC-196
-- A version with only Low bugs is sent unchanged; the critique-driven
-  revision is shown by AC-3.3-41 and `docs/evidence/c3_4/` — DEC-182
+  against a rubric, improves it on any bug, Low included, and sends the
+  best — DEC-172, DEC-177, DEC-183, DEC-196, DEC-201
+- A version with no bug is sent unchanged; the critique-driven revision is
+  shown by AC-3.3-41 and `docs/evidence/c3_4/` — DEC-201
 - The evaluation uses the small model, measured on the planted bug, and no
   memory — DEC-173, DEC-256, DEC-268
 

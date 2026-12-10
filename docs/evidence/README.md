@@ -90,7 +90,10 @@ Also the cost reports in `c4_2/` and `c4_5/`.
 ## C4.7 — The team builds the three published tasks end to end
 
 Each run sends the published text word for word; our own fixtures, not the
-QA's tests, check the files the Coder wrote (DEC-273, DEC-280).
+QA's tests, check the files the Coder wrote (DEC-273, DEC-280). The BST run
+is on the final code (801de24); the linked-list and API runs are on
+1746949, one commit before the QA's preamble change (6b6a775, DEC-292),
+which only accepts more drafts and changes nothing else.
 
 | File | What it shows | Reproduce |
 |---|---|---|

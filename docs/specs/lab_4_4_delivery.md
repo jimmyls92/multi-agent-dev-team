@@ -616,6 +616,22 @@ Task status: todo | map | in progress | review | done
     to the cost report's. It went to the `default` project because the
     local `.env` has no `LANGSMITH_PROJECT` (`.env.example` sets it).
 
+### R3 — Findings of the external C5.1–C5.4 review · done
+
+- **Covers:** AC-4.4-27 (documentation matches the system)
+- **Review:** an independent assessor on a clean clone of 801de24, C5.1–C5.4
+  only (2026-12-10): suite 582 passed, 11 skipped; C5.1, C5.2 and C5.3 Met,
+  C5.4 Met at risk. Triage: 1 (the README said the self-evaluation improves
+  only on High/Medium bugs; DEC-201 improves on any bug) fix; 2 (the graph
+  diagram lacked Coder → QA and Coder → Coder) fix; 3 (linked-list and API
+  evidence one commit before DEC-292) a note in the evidence index; 4
+  (`OPENROUTER_BASE_URL` missing from `.env.example` and the settings table)
+  fix; 5 (`CLAUDE.md` out of date) its state updated; 6 (README header says
+  Module 4) fix; 7 (PM on the large model only in the Lab 4.1 run) discard,
+  documented in DEC-270.
+- **Files:** `README.md`, `.env.example`, `docs/evidence/README.md`,
+  `CLAUDE.md`
+
 ## Independent review
 
 - **Date:** 2026-12-10
