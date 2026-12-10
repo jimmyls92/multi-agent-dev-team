@@ -329,10 +329,13 @@ class RunFiles(BaseModel):
         run_id: Id of the run; also the id of its root trace (DEC-207).
         run_log: Path of the run log.
         cost_report: Path of the cost report.
+        tracing_off: Why the run has no LangSmith trace, or None when it
+            is traced (DEC-288).
     """
     run_id: str
     run_log: str
     cost_report: str
+    tracing_off: str | None = None
 
 
 class ProjectState(BaseModel):
@@ -403,7 +406,8 @@ class ProjectState(BaseModel):
             reason, the review it stopped at and its blocking issues; not
             attempted); each file with "approved by the QA" or "not
             verified", from its task's ``verification`` (DEC-232); and
-            where the run log, the cost report and the trace are.
+            where the run log, the cost report and the trace are, or that
+            tracing was off (DEC-288).
         """
         result, reason = self.verdict()
         lines = [f"Result: {result}" + (f" — {reason}" if reason else "")]
@@ -417,8 +421,11 @@ class ProjectState(BaseModel):
             lines += [f"  {name} — {'approved by the QA' if name in approved else 'not verified'}"
                       for name in self.code]
         if self.run_files is not None:
+            # DEC-288: never point at a trace that was not recorded.
+            trace = (f"off ({self.run_files.tracing_off})" if self.run_files.tracing_off
+                     else f"trace {self.run_files.run_id}")
             lines += [f"Run log: {self.run_files.run_log}", f"Cost report: {self.run_files.cost_report}",
-                      f"LangSmith: trace {self.run_files.run_id}"]
+                      f"LangSmith: {trace}"]
         return "\n".join(lines)
 
 

@@ -194,9 +194,11 @@ class RunTelemetry:
         """Returns where this run leaves its records, for the final report (DEC-251).
 
         Returns:
-            The run id (also the root trace's id), the run log and the cost report.
+            The run id (also the root trace's id), the run log, the cost
+            report and, when the run is not traced, why (DEC-288).
         """
-        return RunFiles(run_id=self.run_id, run_log=str(self.log.path), cost_report=str(self.cost_report_path()))
+        return RunFiles(run_id=self.run_id, run_log=str(self.log.path), cost_report=str(self.cost_report_path()),
+                        tracing_off=tracing_status(os.environ) or None)
 
     def _root_runs(self) -> list[Run]:
         """Returns the root run of this run in every tracer that holds it open.

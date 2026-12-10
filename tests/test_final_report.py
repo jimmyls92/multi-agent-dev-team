@@ -172,6 +172,36 @@ def test_ac_4_2_29_final_report():
         assert part in report
 
 
+# --- AC-4.4-30 --------------------------------------------------------------
+
+
+def test_ac_4_4_30_report_says_tracing_off():
+    state = _state("done")
+    state.run_files = RunFiles(run_id="abc-123", run_log="l.jsonl", cost_report="c.json",
+                               tracing_off="LANGSMITH_TRACING is not true")
+
+    report = state.final_report()
+
+    assert "LangSmith: off (LANGSMITH_TRACING is not true)" in report
+    assert "trace abc-123" not in report
+
+
+@pytest.mark.parametrize("env, expected", [
+    ({"LANGSMITH_TRACING": "false", "LANGSMITH_API_KEY": "k"}, "LANGSMITH_TRACING is not true"),
+    ({"LANGSMITH_TRACING": "true"}, "LANGSMITH_API_KEY is not set"),
+    ({"LANGSMITH_TRACING": "true", "LANGSMITH_API_KEY": "k"}, None),
+])
+def test_ac_4_4_30_run_files_know_tracing(monkeypatch, env, expected):
+    for name in ("LANGSMITH_TRACING", "LANGSMITH_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    files = RunTelemetry(RATES).run_files()
+
+    assert files.tracing_off == expected
+
+
 # --- AC-4.2-30 --------------------------------------------------------------
 
 
