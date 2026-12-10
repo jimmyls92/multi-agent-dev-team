@@ -28,7 +28,7 @@ where it had to guess. Two real runs were allowed: one local, one in Docker.
 | 1 | The final report printed `LangSmith: trace <run_id>` with the default `LANGSMITH_TRACING=false`, when no trace exists | Code: the report now says `LangSmith: off (<reason>)` (DEC-288, AC-4.4-30) |
 | 2 | In Docker the final report prints container paths (`/app/docs/run_logs/...`) | README, Docker section: where those files are on the host |
 | 3 | `cp .env.example .env` overwrites an existing `.env` | README: `cp -n`, "only if there is no .env yet" |
-| 4 | The PM planned tasks that only document or verify ("Document usage ... in the module docstring", "Verify deterministic duplicate insertion semantics ...") | Code: the PM plans only code tasks, by prompt and by validation (DEC-289, AC-4.4-29); the README's C4.6 line says exactly what is rejected |
+| 4 | The PM planned tasks that only document or verify ("Document usage ... in the module docstring", "Verify deterministic duplicate insertion semantics ...") | Code: the PM's task prompt asks for only code tasks (DEC-289); the independent review then showed its word-based validator rejected legitimate tasks, so R1 replaced it with a prompt rule plus a narrow documentation check (DEC-290, AC-4.4-29, AC-4.4-31) |
 | 5 | No C4.9 evidence | This file |
 | 6 | `QA_TEST_TIMEOUT` missing from the settings table | README: added |
 | 7 | `test_node_guard.py`, `test_telemetry_tolerance.py`, `test_memory.py` missing from the test table | README: added to their rows |

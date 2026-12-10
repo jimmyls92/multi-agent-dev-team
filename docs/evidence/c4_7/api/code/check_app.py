@@ -1,36 +1,33 @@
 from app import app
 
 
-client = app.test_client()
+with app.test_client() as client:
+    health = client.get('/health')
+    assert health.status_code == 200, health.status_code
+    assert health.get_json() == {'status': 'ok'}, health.get_json()
 
-responses = []
+    obj_resp = client.post('/echo', json={'a': 1, 'b': 'x'})
+    assert obj_resp.status_code == 200, obj_resp.status_code
+    assert obj_resp.get_json() == {'a': 1, 'b': 'x'}, obj_resp.get_json()
 
-resp = client.get('/health')
-responses.append(('GET /health', resp.status_code, resp.is_json, resp.get_json()))
-assert resp.status_code == 200
-assert resp.is_json
-assert resp.get_json() == {'status': 'ok'}
+    str_resp = client.post('/echo', json='hello')
+    assert str_resp.status_code == 200, str_resp.status_code
+    assert str_resp.get_json() == 'hello', str_resp.get_json()
 
-resp = client.post('/echo', json={'a': 1, 'b': 'x'})
-responses.append(('POST /echo object', resp.status_code, resp.is_json, resp.get_json()))
-assert resp.status_code == 200
-assert resp.is_json
-assert resp.get_json() == {'a': 1, 'b': 'x'}
+    num_resp = client.post('/echo', json=123)
+    assert num_resp.status_code == 200, num_resp.status_code
+    assert num_resp.get_json() == 123, num_resp.get_json()
 
-resp = client.post('/echo', json=[1, 2, 3])
-responses.append(('POST /echo array', resp.status_code, resp.is_json, resp.get_json()))
-assert resp.status_code == 200
-assert resp.is_json
-assert resp.get_json() == [1, 2, 3]
+    empty_resp = client.post('/echo', data='')
+    assert empty_resp.status_code == 400, empty_resp.status_code
+    assert 'message' in empty_resp.get_json(), empty_resp.get_json()
 
-resp = client.post('/echo', data='not json', content_type='application/json')
-responses.append(('POST /echo invalid json', resp.status_code, resp.is_json, resp.get_json()))
-assert resp.status_code == 400
-assert resp.is_json
+    malformed_resp = client.post('/echo', data='{bad json', content_type='application/json')
+    assert malformed_resp.status_code == 400, malformed_resp.status_code
+    assert 'message' in malformed_resp.get_json(), malformed_resp.get_json()
 
-resp = client.post('/echo', json=123)
-responses.append(('POST /echo scalar', resp.status_code, resp.is_json, resp.get_json()))
-assert resp.status_code == 400
-assert resp.is_json
+    unsupported_resp = client.post('/echo', data='plain text', content_type='text/plain')
+    assert unsupported_resp.status_code == 400, unsupported_resp.status_code
+    assert 'message' in unsupported_resp.get_json(), unsupported_resp.get_json()
 
-print(responses)
+print('all checks passed')

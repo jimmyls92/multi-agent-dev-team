@@ -124,16 +124,21 @@ and has a health check on its heartbeat; `agent` waits until it is healthy
 to it over HTTP (`CHROMA_HOST=chroma`) and runs the BST task of the course.
 Another requirement goes after the service name:
 `docker compose run --rm agent "<requirement>"`. The exit code is the
-run's: 0 for `success`, 1 otherwise (`--exit-code-from agent`).
+run's: 0 for `success`, 1 otherwise; `run` returns it directly, and `up`
+returns it through `--exit-code-from agent`.
 
 The image is `python:3.11-slim` with the pinned dependencies and the
 embedding model downloaded at build, so a run needs no download. Its
-`ENTRYPOINT` (`docker-entrypoint.sh`) creates the folders the run writes and
-then runs the agent as the non-root `app` user; the agent and the code it
-generates never run as root (DEC-276, DEC-287). Those folders are mounted
+`ENTRYPOINT` (`docker-entrypoint.sh`) creates the folders the run writes,
+gives the ones it created to the `app` user, and then runs the agent as
+`app`; the agent and the code it generates never run as root (DEC-276,
+DEC-287). Folders that already exist keep their owner (DEC-291). `app` has
+UID 1000; on a Linux host whose user has another UID, build with
+`UID=$(id -u) docker compose build` so the agent can write to your existing
+folders and you can delete what it writes. Those folders are mounted
 from the host, so the cost reports (`docs/cost_reports/`), run logs
 (`docs/run_logs/`), both workspaces and the response cache appear in the
-clone as in a local run (DEC-275). `.dockerignore` keeps `.env`, the cache,
+clone as in a local run (DEC-275). `.dockerignore` keeps every `.env*` file but `.env.example`, the cache,
 the records and the local Chroma data out of the image (DEC-282); the key
 reaches the container only as an environment variable at run time.
 The final report prints the records' paths inside the container
@@ -435,9 +440,11 @@ nothing is copied by hand between agents. The edges are in
 2. **`pm`** (`agents/pm_agent.py`) makes two structured calls: the spec
    (name, description, markdown details, acceptance criteria), then the
    tasks, each with an ID, description, Given/When/Then criteria, the spec
-   criteria it covers, files (at least one `.py`) and priority. Only code
-   tasks: none of only tests or packaging, of documentation or of review
-   (DEC-267, DEC-286, DEC-289). Every
+   criteria it covers, files (at least one `.py`) and priority. A task of
+   only tests or packaging is rejected (DEC-267, DEC-286). The task prompt
+   asks for only code tasks, never documentation, tests or review, and a
+   task that writes a README, CHANGELOG or `docs/` file, or checks
+   docstrings, type hints or a usage example, is rejected (DEC-290). Every
    output is validated with Pydantic and gets one corrective retry, a
    third call that the cost report shows like the others (DEC-083, DEC-087, DEC-088, DEC-095, DEC-117). More than 8 tasks are
    merged deterministically into 8 groups of consecutive tasks, keeping
@@ -775,7 +782,7 @@ AC-3.3-30 of `docs/specs/lab_3_3_a2a_loop.md`).
 |---|---|---|
 | Tools | `test_file_io.py`, `test_code_executor.py`, `test_server_guard.py`, `test_workspace.py`, `test_workspace_settings.py` | File reads and writes, script and pytest output, errors and timeouts, a file starting a web server is never run (DEC-116), workspace archive and folder settings |
 | MCP | `test_mcp_server.py`, `test_mcp_client.py` | The real server in memory and over stdio: `read_file`, the listing, rejected paths (outside, hidden, symlinks), truncation, errors, the log lines, the client's timeout |
-| PM | `test_pm_agent.py`, `test_llm_helpers.py` | Spec and task schemas (every task has a `.py` file; no task of only tests, packaging, documentation or review, DEC-267, DEC-286, DEC-289), the corrective retry, consolidation of more than 8 tasks with every criterion still covered |
+| PM | `test_pm_agent.py`, `test_llm_helpers.py` | Spec and task schemas (every task has a `.py` file; no task of only tests or packaging, DEC-267, DEC-286; no documentation task, while a code task is never rejected for its words, DEC-290), the corrective retry, consolidation of more than 8 tasks with every criterion still covered |
 | Shared state and A2A | `test_state.py`, `test_a2a.py`, `test_qa_report.py` | Invalid values are rejected and the state survives a JSON round trip; A2A messages with an unknown intent or agent, `sender == receiver`, a wrong payload or a wrong `correlation_id` are rejected; the **QA issue schema** and its computed `approved` |
 | Coder node | `test_coder_node.py`, `test_coder_passes.py` | One task per step: its prompt, status, result and accumulated code; the prompts of first, improvement and correction passes |
 | Self-reflection | `test_reflection.py` | The rubric schema, kind → severity, the ranking, improvement only on High/Medium bugs, the best version restored and sent, an unavailable evaluation |
@@ -1088,9 +1095,9 @@ Specs: [`docs/specs/lab_4_1_tracing.md`](docs/specs/lab_4_1_tracing.md),
   self-evaluation and the QA — DEC-256, DEC-268, DEC-270
 
 **C4.6 Safety**
-- Every LLM output validated with Pydantic before acting; the PM plans
-  only code tasks: a task of only tests or packaging, a documentation or
-  review task is rejected and planned again — DEC-267, DEC-286, DEC-289
+- Every LLM output validated with Pydantic before acting; a PM task of only
+  tests, packaging or documentation is rejected and planned again, and the
+  PM's prompt asks for only code tasks — DEC-267, DEC-286, DEC-290
 - No secret in the image; the generated code runs as a non-root user —
   DEC-276, DEC-282, DEC-287
 

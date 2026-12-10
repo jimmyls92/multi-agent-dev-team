@@ -1,13 +1,13 @@
 # Spec: Lab 4.4 — Tests, deployment and documentation of the operable system
 
-- **Status:** approved (2026-12-09)
+- **Status:** approved (2026-12-09) · done (2026-12-10)
 - **Sources:** project guide (Module 4, `docs/course_reference.txt` Part A4),
   rubric C4.7, C4.8 and C4.9, the C4.6 parts about Docker; the three
   published demo tasks (REST API, linked list, binary search tree); the
   tests deferred in CLAUDE.md "Pendientes". There is no lab handout: Module 4
   has only Lab 4.1, the rest is split into our own specs.
 - **Decisions:** DEC-273..DEC-278 (product), DEC-279..DEC-284 (technical);
-  DEC-285..DEC-289 during the tasks.
+  DEC-285..DEC-291 during the tasks.
   Revisited here: DEC-007 (memory tests), DEC-024 (superseded by DEC-284),
   DEC-036 and DEC-039 (executed code in Docker, DEC-276), DEC-254 (breaker
   file on a volume, DEC-275).
@@ -284,21 +284,34 @@ Tests in `tests/test_coder_limits.py`, with `ScriptedChatModel`.
   corrective retry returns a valid list and no packaging-only task reaches
   the state; a task with code and its `__init__.py` is accepted
 
-#### AC-4.4-29 — A documentation or review task is sent back to the PM
+#### AC-4.4-29 — A code task is never rejected for its words
 
-- **Origin:** C3.1, ours (DEC-289; found by the T7 walkthrough)
-- **Verify:** unit — `tests/test_pm_agent.py::test_ac_4_4_29_documentation_task_retried`
-  [a README, a file under `docs/`, titles starting with Document, Verify and
-  Review, criteria that only check documentation],
-  `test_ac_4_4_29_code_task_with_its_dependency_list_accepted` and
-  `test_ac_4_4_29_code_task_with_a_docs_criterion_accepted`
-- **Given** a fake PM whose first task list has a task that writes
-  documentation or only verifies or reviews code
+- **Origin:** C2.1, ours (DEC-290, which supersedes DEC-289; found by the
+  T7 walkthrough and the independent review)
+- **Verify:** unit — `tests/test_pm_agent.py::test_ac_4_4_29_code_task_never_rejected_for_its_words`
+  [comment endpoints, an annotation store, "Check ...", "Test-drive ...",
+  a data `.txt`, an example `.md`, a module under `src/docs/`, a
+  `requirements.txt`]; llm — the C4.7 runs of R1 plan no documentation or
+  review task
+- **Given** a fake PM whose task list has code tasks whose titles, criteria
+  or files mention comments, annotations, checks, tests or documentation
+  formats
 - **When** the PM plans the tasks
-- **Then** the list is rejected with a message saying the PM plans only code
-  tasks, the corrective retry returns a valid list and no such task reaches
-  the state; a code task listing `requirements.txt`, or with one
-  documentation criterion among behavioural ones, is accepted
+- **Then** the list is accepted on the first call
+
+#### AC-4.4-31 — A documentation task is retried
+
+- **Origin:** C2.1, ours (DEC-290; found by the R1 live API run)
+- **Verify:** unit — `tests/test_pm_agent.py::test_ac_4_4_31_documentation_task_retried`
+  [`README.md`, `docs/usage.md`, `CHANGELOG.md`, `LICENSE`, a criterion on
+  the README, docstrings, type hints, a usage example]; llm — the C4.7 API
+  run of R1 plans no documentation task
+- **Given** a fake PM whose task list has a task that writes a
+  documentation file or whose title or criteria are about a README,
+  docstrings, type hints or a usage example
+- **When** the PM plans the tasks
+- **Then** it makes one corrective call whose message says the task is
+  documentation, and keeps the corrected list
 
 #### AC-4.4-30 — The final report says when the run is not traced
 
@@ -538,7 +551,49 @@ Task status: todo | map | in progress | review | done
   added no code (the Coder finished it without a main file): a task with
   nothing new to write passes all three checks.
 
+### R1 — Findings of the independent review · done
+
+- **Covers:** AC-4.4-29, AC-4.4-31, AC-4.4-23, AC-4.4-24, AC-4.4-28,
+  AC-4.4-20, AC-4.4-21
+- **Map** (approved 2026-12-10):
+  - Files: `agents/pm_agent.py` (task prompt, `TaskDraft._is_code_task`,
+    `_is_documentation_file`); `docker-entrypoint.sh`, `.dockerignore`;
+    `tests/test_pm_agent.py`, `tests/test_docker_files.py`; `README.md`;
+    DEC-290, DEC-291; the C4.7 linked-list and API evidence run again
+  - The word validator of DEC-289 is replaced by the prompt rule plus a
+    narrow documentation check (the user's decision after the live API run
+    with only the prompt planned a README task).
+- **Run it yourself:** `pytest -q tests/test_pm_agent.py tests/test_docker_files.py`;
+  `pytest --run-llm tests/test_e2e.py -k "linked_list or api" --evidence-dir docs/evidence/c4_7`
+- **Review notes:**
+  - Live Docker check on a clean clone, no LLM: a host folder owned by UID
+    1001 keeps its owner, a folder Docker creates goes to `app` (1000), the
+    agent runs as UID 1000, and `.env.local` stays out of the image while
+    `.env.example` is in.
+  - Linked list again: `success`, 56 calls, 0.204 USD, `FIXTURE OK`.
+  - API with only the prompt rule: `partially_completed`. task_3 wrote
+    `README.md` and its QA test checked the run instructions, which the
+    requirement never asked for; task_1 failed because the QA could not
+    write a valid draft in two attempts (an assignment in the preamble),
+    unrelated to R1. Hence AC-4.4-31.
+  - API with the narrow check: `success`, 32 calls, 0.082 USD, every task
+    approved at review 1, no documentation file; the PM made one
+    corrective call. `FIXTURE OK` in process and against the real server.
+
 ## Independent review
 
-- **Date:**
-- **Findings and triage:** fix (→ task R1) | discard (reason) | backlog (IMP-NNN)
+- **Date:** 2026-12-10
+- **Findings and triage:**
+  1. DEC-289's word validator rejects legitimate code tasks (comments,
+     annotations, "Check ...", data `.txt`, `src/docs/`) — major — fix (R1,
+     DEC-290: prompt rule plus a narrow documentation check)
+  2. The C4.7 linked-list and API evidence predates the current PM — major
+     — fix (R1: both run again)
+  3. The entrypoint takes existing host folders from a user with another
+     UID — minor — fix (R1, DEC-291)
+  4. `.dockerignore` lets `.env.*` variants into the image — minor — fix
+     (R1: `.env*` except `.env.example`)
+  5. AC-4.4-28's retry assertion is weak — minor — fix (R1: asserts the
+     "only packaging" reason)
+  6. The README's `--exit-code-from` wording is wrong for `run`/`up` —
+     minor — fix (R1)

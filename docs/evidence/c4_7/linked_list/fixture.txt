@@ -2,7 +2,7 @@ ok
 ok
 ok
 found LinkedList in linked_list.py
-reads values with __iter__
+reads values by walking head.next
 ok: empty list
 ok: insert gives [1, 2, 3, 4, 5]
 ok: search

@@ -5992,7 +5992,7 @@ A decision can mix bases; then each part states its own.
   `orchestration/telemetry.py` (`run_files`)
 
 ### DEC-289 The PM plans only code tasks: documentation and review tasks are rejected
-- Date: 2026-12-10 · Area: PM Agent (Lab 4.4, T7b) · Status: accepted
+- Date: 2026-12-10 · Area: PM Agent (Lab 4.4, T7b) · Status: superseded by DEC-290 (the prompt rule stands; the word validator becomes a narrow documentation check)
 - Basis: Preferred (the user's decision; C3.1: the QA tests each task's
   behaviour); refines DEC-267 and DEC-286
 - Context: in the T7 walkthrough the PM planned tasks such as "Document
@@ -6019,3 +6019,56 @@ A decision can mix bases; then each part states its own.
   input ...") is rejected once and retitled by the retry.
 - Code: `agents/pm_agent.py` (`TASKS_SYSTEM_PROMPT`, `TaskDraft._is_code_task`,
   `_is_documentation_file`)
+
+### DEC-290 The PM plans only code tasks: prompt rule plus a narrow documentation check
+- Date: 2026-12-10 · Area: PM Agent (Lab 4.4, R1) · Status: accepted
+- Basis: Preferred (the user's decision); supersedes DEC-289
+- Context: the independent review of Lab 4.4 showed that DEC-289's word
+  rules reject legitimate code tasks: "Implement comment endpoints" (its
+  criteria say "comments"), an annotation store, "Check password strength",
+  a data file `sample.txt`, a module under `src/docs/`. With one corrective
+  retry for the whole list, a requirement whose subject is literally
+  comments ends the run `RESULT: error` with no code.
+  A first R1 version kept only the prompt rule; its live API run then
+  planned a task that wrote `README.md` with a criterion on its run
+  instructions, which the requirement never asked for. The QA could not
+  test it and the run ended `partially_completed`.
+- Decision: the word validator of DEC-289 is removed. The task prompt says
+  to plan only code tasks: never documentation (README, CHANGELOG, `docs/`,
+  docstrings, comments, usage examples, type hints), never testing and
+  never a task that only verifies or reviews earlier code, even when the
+  requirement mentions documentation or tests. `TaskDraft` rejects a task
+  only on signals no code task shares: a documentation file (README,
+  CHANGELOG, CONTRIBUTING, LICENSE, NOTES or AUTHORS with any extension, or
+  a file in the top-level `docs/` folder) or a title or criterion about a
+  README, docstrings, type hints or a usage example. The corrective retry
+  gets the reason (DEC-091). The structural checks stay: at least one
+  `.py`, not only tests (DEC-267), not only packaging (DEC-286).
+- Why: the prompt alone let a README task through; these few signals catch
+  it without touching tasks about comments, annotations or checks, data or
+  example files (`sample.txt`, `example.md`) or modules under `src/docs/`.
+- Alternatives: only the prompt (the live run above); DEC-289's verb and
+  term lists (reject legitimate code tasks); an LLM judge per task (an
+  extra paid call).
+- Trade-off: a code task whose criterion names a README (a CLI that prints
+  it) is rejected once and rewritten by the retry.
+- Code: `agents/pm_agent.py` (`TASKS_SYSTEM_PROMPT`, `TaskDraft._is_code_task`,
+  `_is_documentation_file`)
+
+### DEC-291 The container changes the owner only of the folders it created
+- Date: 2026-12-10 · Area: Deployment (Lab 4.4, R1) · Status: accepted
+- Basis: Preferred (C4.8 on any host); refines DEC-287
+- Context: the entrypoint gave every mounted record folder to the `app`
+  user (UID 1000). On a native Linux host whose user has another UID, it
+  also took that user's existing folders (`workspace_coder`, `.llm_cache`,
+  ...), which a later local run could then not write without sudo. Compose
+  passes `UID` only if the shell exports it, and bash does not.
+- Decision: the entrypoint changes the owner of a folder only when it is
+  owned by root, i.e. Docker just created it on a clean clone; an existing
+  folder keeps its owner. The README tells a Linux user with another UID to
+  build with `UID=$(id -u) docker compose build`.
+- Why: a clean clone still works on every host; existing folders are never
+  taken from their owner.
+- Alternatives: only the README note (the entrypoint would still change
+  existing folders' owner).
+- Code: `docker-entrypoint.sh`

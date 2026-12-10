@@ -100,16 +100,15 @@ QA's tests, check the files the Coder wrote (DEC-273, DEC-280).
 | `c4_7/bst/run_log.jsonl` | The run log: one line per agent step and per closed task, then `run_finished`. | as above |
 | `c4_7/linked_list/code/linked_list.py` | The linked list the team wrote: `insert`, `delete`, `search`, `reverse`. | `pytest --run-llm tests/test_e2e.py -k linked_list --evidence-dir docs/evidence/c4_7` |
 | `c4_7/linked_list/code/check_linked_list.py` | One of the Coder's check scripts. | `pytest --run-llm tests/test_e2e.py -k linked_list --evidence-dir docs/evidence/c4_7` |
-| `c4_7/linked_list/code/check_linked_list_delete_search.py` | One of the Coder's check scripts. | `pytest --run-llm tests/test_e2e.py -k linked_list --evidence-dir docs/evidence/c4_7` |
-| `c4_7/linked_list/code/check_linked_list_reverse.py` | One of the Coder's check scripts. | `pytest --run-llm tests/test_e2e.py -k linked_list --evidence-dir docs/evidence/c4_7` |
+| `c4_7/linked_list/code/check_delete_linked_list.py` | One of the Coder's check scripts. | `pytest --run-llm tests/test_e2e.py -k linked_list --evidence-dir docs/evidence/c4_7` |
+| `c4_7/linked_list/code/check_reverse_linked_list.py` | One of the Coder's check scripts. | `pytest --run-llm tests/test_e2e.py -k linked_list --evidence-dir docs/evidence/c4_7` |
 | `c4_7/linked_list/fixture.txt` | The linked-list fixture: an empty list, insert order, search, delete of the middle, head and tail and of a missing value, and reverse. `FIXTURE OK`. | as above |
-| `c4_7/linked_list/cost_report.json` | The linked-list run's cost report: `success`, 34 LLM calls, 0.110 USD; three tasks, each approved at review 1. | as above |
+| `c4_7/linked_list/cost_report.json` | The linked-list run's cost report: `success`, 56 LLM calls, 0.204 USD; task_2 approved at review 1, task_1 and task_3 at review 2. | as above |
 | `c4_7/linked_list/run_log.jsonl` | The run log: one line per agent step and per closed task, then `run_finished`. | as above |
 | `c4_7/api/code/app.py` | The Flask API the team wrote: `GET /health`, `POST /echo` with input validation. | `pytest --run-llm tests/test_e2e.py -k api --evidence-dir docs/evidence/c4_7` |
 | `c4_7/api/code/check_app.py` | The Coder's check script. | `pytest --run-llm tests/test_e2e.py -k api --evidence-dir docs/evidence/c4_7` |
-| `c4_7/api/code/README.md` | The usage notes the Coder wrote with the API. | `pytest --run-llm tests/test_e2e.py -k api --evidence-dir docs/evidence/c4_7` |
 | `c4_7/api/fixture.txt` | The request fixture (`tests/api_fixture.py`) in process and against the real server: `/health`, `/echo` and four invalid bodies answered 400. | as above |
-| `c4_7/api/cost_report.json` | The API run's cost report: `success`, 48 LLM calls, 0.144 USD; task_2 approved at review 2, the others at review 1. | as above |
+| `c4_7/api/cost_report.json` | The API run's cost report: `success`, 32 LLM calls, 0.082 USD; three tasks, each approved at review 1. The PM made one corrective call and planned no documentation task (DEC-290). | as above |
 | `c4_7/api/run_log.jsonl` | The run log: one line per agent step and per closed task, then `run_finished`. | as above |
 
 ## C4.8 — A clean `docker compose up` runs the BST task
