@@ -5,15 +5,23 @@ Institute): an autonomous software team of LLM agents that takes a natural
 language requirement and produces tested, working Python code, with no human
 intervention after the first prompt.
 
-The project is built one module at a time. **Current state: Module 3 —
-Agent Team v3.0**: a PM Agent turns the requirement into a spec and at most
+The project is built one module at a time. **Current state: Module 4 —
+Production v4.0**: a PM Agent turns the requirement into a spec and at most
 8 tasks; for each task the Coder Agent (Module 1: two-tier memory, validated
 tools, ReACT loop, structured output) writes the code, evaluates its own
 version and improves it, and sends it to a QA & Debugger Agent that writes
 and runs pytest tests and answers over **A2A** messages: approved, or a fix
 instruction that sends the task back to the Coder, at most
 `QA_MAX_ITERATIONS` times. Everything runs in one LangGraph graph over a
-typed shared state. Docker and observability arrive in Module 4.
+typed shared state. Module 4 makes it operable: every model and tool call is
+retried with backoff and guarded by a circuit breaker, answers are cached
+with a TTL, each run leaves a LangSmith trace, a run log and a cost report,
+and `docker compose up` runs the team next to a Chroma server.
+
+Quick start: [Setup](#setup), then [Running the team](#running-the-team) or
+[Docker](#docker-module-4-c48); the [interface reference](#interface-reference)
+lists the command, the Python entry point and the settings; [Tests](#tests)
+says how to run the suites.
 
 ## Framework
 
@@ -74,7 +82,7 @@ Python **3.11**, with [uv](https://docs.astral.sh/uv/) (DEC-032):
 uv venv --python 3.11 .venv
 UV_LINK_MODE=copy uv pip install -r requirements.txt   # UV_LINK_MODE only needed on /mnt/c (WSL)
 source .venv/bin/activate
-cp .env.example .env    # then set OPENROUTER_API_KEY
+cp -n .env.example .env   # only if there is no .env yet; then set OPENROUTER_API_KEY
 ```
 
 The versions are pinned: `requirements.txt` lists the direct dependencies
@@ -104,7 +112,7 @@ call (DEC-180, DEC-272).
 With Docker and Docker Compose, from a clean clone and only `.env` added:
 
 ```bash
-cp .env.example .env    # then set OPENROUTER_API_KEY
+cp -n .env.example .env   # only if there is no .env yet; then set OPENROUTER_API_KEY
 docker compose build --no-cache
 docker compose up --abort-on-container-exit --exit-code-from agent
 ```
@@ -128,7 +136,11 @@ from the host, so the cost reports (`docs/cost_reports/`), run logs
 clone as in a local run (DEC-275). `.dockerignore` keeps `.env`, the cache,
 the records and the local Chroma data out of the image (DEC-282); the key
 reaches the container only as an environment variable at run time.
-`docker compose down -v` removes the containers and the Chroma volume.
+The final report prints the records' paths inside the container
+(`/app/docs/run_logs/...`); on the host they are the same files under the
+clone's `docs/run_logs/` and `docs/cost_reports/`. A local run prints them as
+absolute paths. `docker compose down -v` removes the containers and the
+Chroma volume.
 
 ## Running the team
 
@@ -183,7 +195,8 @@ the run goes on with the next one (C4.3). Every run prints a final report:
 the result, one row per task (done; failed with the class of its failure, its
 reason and how it was verified; not attempted), each file with "approved by
 the QA" or "not verified", and where the run log, the cost report and the
-trace are:
+trace are (`LangSmith: off (LANGSMITH_TRACING is not true)` when the run is
+not traced, DEC-288):
 
 ```
 [FINAL REPORT]
@@ -244,7 +257,7 @@ agent's loop; the SDK's own retries are off (`max_retries=0`, DEC-234).
   their retries; while open, calls fail at once with class `circuit_open`
   (no crash, no call to the provider); after `BREAKER_COOLDOWN` seconds it
   half-opens and one probe attempt decides. Every transition is logged at
-  WARNING (`breaker openai/gpt-4.1-mini: closed -> open (3 consecutive failed
+  WARNING (`breaker openai/gpt-5.4-mini: closed -> open (3 consecutive failed
   calls; cool-down 30 s)`). A run that ends with a breaker open leaves it in
   `BREAKER_STATE_FILE`; the next run, if within an hour, starts that breaker
   `suspect`: its first call keeps all its retries, and if it fails the
@@ -279,7 +292,7 @@ report prints:
 
 | Record | Where | What it holds |
 |---|---|---|
-| LangSmith trace | project `LANGSMITH_PROJECT`, when `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` is set | One root trace per run (its id is the run id) with a child span per PM, Coder, Reflect and QA execution; each span has `agent_name`, `token_count`, `tool_calls`, `duration_ms`, `retries` and `response_cache_hits` (DEC-207, DEC-213). Without tracing the run goes on and logs a WARNING (DEC-211) |
+| LangSmith trace | project `LANGSMITH_PROJECT`, when `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` is set | One root trace per run (its id is the run id) with a child span per PM, Coder, Reflect and QA execution; each span has `agent_name`, `token_count`, `tool_calls`, `duration_ms`, `retries` and `response_cache_hits` (DEC-207, DEC-213). Without tracing the run goes on, logs a WARNING (DEC-211) and the final report says `LangSmith: off (<reason>)` (DEC-288) |
 | Run log | `docs/run_logs/<run_id>.jsonl` (`RUN_LOG_DIR`) | One JSON line per node execution with the span's values, one per closed task, and a last `run_finished` line (DEC-210, DEC-218) |
 | Cost report | `docs/cost_reports/<run_id>.json` (`COST_REPORT_DIR`) | Every LLM call (agent, step, task, model, prompt, cached and completion tokens, USD) and its totals per agent, per task and for the run; the parts add up to the total (DEC-212). Prices come from `docs/rates.json` (`RATES_FILE`) |
 
@@ -341,7 +354,59 @@ curl http://127.0.0.1:5000/health
 curl -X POST -H "Content-Type: application/json" -d '{"a": 1}' http://127.0.0.1:5000/echo
 ```
 
-## How the team works (Module 3)
+## Interface reference
+
+**Command line** (`main.py`):
+
+```
+python main.py [REQUIREMENT] [--json]
+```
+
+| Argument | Meaning |
+|---|---|
+| `REQUIREMENT` | What to build, in natural language. Default: the graded Module 2 task, a Flask API with `/health` and `/echo`. In Docker the default is the BST task of the course (the image's `CMD`). |
+| `--json` | Print the whole final `ProjectState` as JSON instead of the readable output; the exit code is the same. |
+
+| Exit code | Meaning |
+|---|---|
+| 0 | `RESULT: success`: the QA approved every task. |
+| 1 | `RESULT: partially_completed — …` or `RESULT: error — …`; see [Success, partially completed or error](#success-partially-completed-or-error). |
+| 2 | Invalid usage, e.g. an empty requirement. |
+
+**Python** (`orchestration/graph.py`):
+
+```python
+from orchestration.graph import run
+
+state = run("Implement a Python module that ...")   # -> ProjectState
+state.outcome        # "success" | "partially_completed" | "error"
+state.tasks          # each task: status, verification, closed_reason, result, qa_report
+state.code           # path -> content of every file the run wrote
+state.run_files      # where the run left its run log and cost report
+```
+
+`run()` never raises once the requirement is valid: an invalid setting, a
+workspace that cannot be archived or the step limit end with `error` set,
+and every way of ending writes the cost report (DEC-180, DEC-218). Its
+optional arguments (`pm_model`, `coder_model`, `qa_review`, `telemetry`)
+let the tests pass fake models; left out, the configured ones are used.
+`ProjectState` is a Pydantic model (`orchestration/state.py`), so
+`state.model_dump_json()` gives the same JSON as `--json`.
+
+**Settings**: environment variables, read from `.env`; every one is
+described in [`.env.example`](.env.example) with its default.
+
+| Group | Variables |
+|---|---|
+| Provider and models | `OPENROUTER_API_KEY` (required), `LLM_MODEL`, `PM_MODEL`, `QA_MODEL`, `EVALUATION_MODEL`, `LLM_TIMEOUT` |
+| Memory | `SLIDING_WINDOW_SIZE`, `MEMORY_TOP_K`, `CHROMA_PATH`; `CHROMA_HOST` and `CHROMA_PORT` for a Chroma server (set by `docker-compose.yml`) |
+| Tools and workspaces | `EXEC_TIMEOUT` (10 s), `QA_TEST_TIMEOUT`, `READ_MAX_CHARS`, `CODER_WORKSPACE_DIR`, `QA_WORKSPACE_DIR`, `MCP_TIMEOUT` |
+| Loop limits | `QA_MAX_ITERATIONS` (5), `QA_MAX_ATTEMPTS`, `RUN_TIMEOUT`, `REFLECTION_MAX_ROUNDS` |
+| Resilience | `RETRY_MAX` (3), `RETRY_BASE_DELAY`, `RETRY_MAX_DELAY`, `BREAKER_COOLDOWN`, `BREAKER_STATE_FILE` |
+| Cache | `CACHE_TTL` (3600 s; 0 turns it off), `CACHE_DIR` |
+| Telemetry | `RATES_FILE`, `COST_REPORT_DIR`, `RUN_LOG_DIR`, `LOG_LEVEL`, `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT` |
+
+## How the team works
 
 ```mermaid
 flowchart TD
@@ -370,9 +435,11 @@ nothing is copied by hand between agents. The edges are in
 2. **`pm`** (`agents/pm_agent.py`) makes two structured calls: the spec
    (name, description, markdown details, acceptance criteria), then the
    tasks, each with an ID, description, Given/When/Then criteria, the spec
-   criteria it covers, files (at least one `.py`) and priority. Every
-   output is validated with Pydantic and gets one corrective retry
-   (DEC-083, DEC-087, DEC-088, DEC-095, DEC-117). More than 8 tasks are
+   criteria it covers, files (at least one `.py`) and priority. Only code
+   tasks: none of only tests or packaging, of documentation or of review
+   (DEC-267, DEC-286, DEC-289). Every
+   output is validated with Pydantic and gets one corrective retry, a
+   third call that the cost report shows like the others (DEC-083, DEC-087, DEC-088, DEC-095, DEC-117). More than 8 tasks are
    merged deterministically into 8 groups of consecutive tasks, keeping
    every covered criterion (DEC-082, DEC-092). The PM never raises: a
    failure is written to `error`. Every node of the team graph (PM, Coder,
@@ -419,6 +486,41 @@ nothing is copied by hand between agents. The edges are in
 | `error`: empty unless the run must stop | `run()`, PM, Coder | routers, `main.py` |
 | `deadline`, `deadline_at`: end of the run's time budget | `run()` | routers |
 | `outcome`: `success`, `partially_completed` or `error`, computed from the tasks | — | `main.py`, `--json` |
+
+### Around every call and every run (Module 4)
+
+```mermaid
+flowchart LR
+    NODE["pm · coder · reflect · qa<br/>(guard_node)"] -->|"model call"| MW["create_agent middleware"]
+    NODE -->|"tool call, MCP read"| CR
+    MW --> CR["call_resilient<br/>≤ RETRY_MAX retries, backoff + jitter,<br/>breaker per model and for MCP"]
+    CR --> CACHE{"response cache<br/>(CACHE_TTL)"}
+    CACHE -->|"hit"| NODE
+    CACHE -->|"miss"| LLM["model on OpenRouter"]
+    CR -.->|"failed for good"| DEG["degradation:<br/>stop run · close task · skip Reflect"]
+    LLM -->|"tokens, USD"| TEL["RunTelemetry"]
+    TEL --> TRACE["LangSmith: one root trace,<br/>a span per agent execution"]
+    TEL --> LOG["docs/run_logs/RUN_ID.jsonl"]
+    TEL --> COST["docs/cost_reports/RUN_ID.json"]
+```
+
+Each part is described below: [retries, circuit breaker and
+degradation](#retries-circuit-breaker-and-degradation-module-4-c42-c43),
+[cache, cost and traces](#cache-cost-and-traces-module-4-c41-c44-c45).
+
+```mermaid
+flowchart LR
+    subgraph compose["docker compose up"]
+        CHROMA[("chroma<br/>chromadb/chroma:1.5.9<br/>volume chroma_data")]
+        AGENT["agent<br/>python:3.11-slim, user app<br/>python main.py"]
+    end
+    ENV[".env (env_file)"] --> AGENT
+    CHROMA -->|"healthy"| AGENT
+    AGENT -->|"HTTP :8000"| CHROMA
+    AGENT -->|"bind mounts"| HOST["host: docs/cost_reports, docs/run_logs,<br/>workspace_coder, workspace_qa,<br/>workspace_coder_history, .llm_cache"]
+```
+
+The container setup is described in [Docker](#docker-module-4-c48).
 
 ### Coder ↔ QA over A2A (C3.5)
 
@@ -583,8 +685,8 @@ ReACT call of the Coder, including the improvement and correction passes,
 still queries Chroma first (C1.2). An evaluator that cannot read the
 author's reasoning judges the code that is there instead of agreeing with
 it, and its opinions never leak into the Coder's memory (DEC-173). The
-window keeps whole passes during the loop; compacting them is left for
-Module 4's cost data (DEC-185).
+window keeps whole passes during the loop; compacting them is left for the
+cost and latency lab (DEC-185, DEC-259).
 
 ## Running the Coder Agent alone (Module 1)
 
@@ -653,13 +755,13 @@ graph it is the QA's verdict, not this status, that closes a task
 ## Tests
 
 ```bash
-pytest tests/                                      # every mocked test, no LLM calls
+pytest tests/                                      # every mocked test, no LLM calls (about 5 min)
 pytest tests/ --run-llm                            # also the tests with the real LLM (costs tokens)
 pytest tests/test_integration_pipeline.py --run-llm -k graded_demo   # only the Module 2 graded demo
 pytest tests/test_integration_loop.py --run-llm -k 40                # the Module 3 linked-list demo
 pytest tests/test_reflection.py --run-llm -k 41                      # self-reflection on a planted bug
 pytest tests/test_e2e.py --run-llm --evidence-dir docs/evidence/c4_7   # the three published tasks end to end
-CHROMA_PATH=.chroma-test python -m tests.test_memory   # Lab 1.1 recall test, real LLM
+CHROMA_PATH=.chroma-test python -m tests.test_memory   # Lab 1.1 recall test (tests/test_memory.py), real LLM
 ```
 
 Every test runs in temporary workspaces, so your `workspace_coder/` and
@@ -673,19 +775,20 @@ AC-3.3-30 of `docs/specs/lab_3_3_a2a_loop.md`).
 |---|---|---|
 | Tools | `test_file_io.py`, `test_code_executor.py`, `test_server_guard.py`, `test_workspace.py`, `test_workspace_settings.py` | File reads and writes, script and pytest output, errors and timeouts, a file starting a web server is never run (DEC-116), workspace archive and folder settings |
 | MCP | `test_mcp_server.py`, `test_mcp_client.py` | The real server in memory and over stdio: `read_file`, the listing, rejected paths (outside, hidden, symlinks), truncation, errors, the log lines, the client's timeout |
-| PM | `test_pm_agent.py`, `test_llm_helpers.py` | Spec and task schemas (every task has a `.py` file and no task is only tests, DEC-267), the corrective retry, consolidation of more than 8 tasks with every criterion still covered |
+| PM | `test_pm_agent.py`, `test_llm_helpers.py` | Spec and task schemas (every task has a `.py` file; no task of only tests, packaging, documentation or review, DEC-267, DEC-286, DEC-289), the corrective retry, consolidation of more than 8 tasks with every criterion still covered |
 | Shared state and A2A | `test_state.py`, `test_a2a.py`, `test_qa_report.py` | Invalid values are rejected and the state survives a JSON round trip; A2A messages with an unknown intent or agent, `sender == receiver`, a wrong payload or a wrong `correlation_id` are rejected; the **QA issue schema** and its computed `approved` |
 | Coder node | `test_coder_node.py`, `test_coder_passes.py` | One task per step: its prompt, status, result and accumulated code; the prompts of first, improvement and correction passes |
 | Self-reflection | `test_reflection.py` | The rubric schema, kind → severity, the ranking, improvement only on High/Medium bugs, the best version restored and sent, an unavailable evaluation |
 | QA | `test_qa_agent.py` | Real pytest runs on mocked code input: correct code approved, failing tests become High issues with their fix and code, broken drafts retried, timeouts, the Coder's folder untouched |
 | Graph and loop | `test_pipeline.py`, `test_integration_pm.py`, `test_integration_coder.py`, `test_integration_pipeline.py`, `test_integration_loop.py`, `test_loop_settings.py` | The PM → Coder handoff in one graph; **loop success** (AC-3.3-29), **loop max iterations**: exactly `QA_MAX_ITERATIONS` reviews, task failed, run partially completed (AC-3.3-30); QA feedback driving a revision with the real QA (AC-3.3-31); QA failure retried, protocol error, next task after a failure, out of time; loop settings from the environment |
-| Entry point | `test_main.py` | Output, final report, `RESULT:` verdict and exit codes |
+| Entry point | `test_main.py`, `test_node_guard.py` | Output, final report, `RESULT:` verdict and exit codes; a node that raises ends the run with `RESULT: error`, never a traceback |
 | Resilience (Lab 4.2) | `test_error_handling.py`, `test_resilient_calls.py`, `test_circuit_breaker.py`, `test_degradation.py`, `test_final_report.py` | Error classes, at most 3 retries with exponential backoff and jitter at the single call (model, tool, MCP), the breaker opening after 3 failed calls, failing fast, half-opening and logging each transition, a `suspect` start after a run that left it open; what a failure stops, closes or skips, a failed Coder pass reviewed by the QA, and the final report |
-| Traces and cost (Lab 4.1, Lab 4.3) | `test_tracing.py`, `test_usage.py`, `test_cost_report.py`, `test_run_log.py` | One root trace per run with a span per agent execution and its metadata; every LLM call recorded with its tokens and cost, response cache hits counted apart from `cached_tokens`; the cost report and the run log adding up; `agent_name` and `step` on every LLM run and the same spend summary on the root span, the run log and the report |
+| Traces and cost (Lab 4.1, Lab 4.3) | `test_tracing.py`, `test_usage.py`, `test_cost_report.py`, `test_run_log.py`, `test_telemetry_tolerance.py` | Telemetry missing or broken never changes a run's result; one root trace per run with a span per agent execution and its metadata; every LLM call recorded with its tokens and cost, response cache hits counted apart from `cached_tokens`; the cost report and the run log adding up; `agent_name` and `step` on every LLM run and the same spend summary on the root span, the run log and the report |
 | Response cache (Lab 4.3) | `test_llm_cache.py` | A hit within the TTL, expiry, `CACHE_TTL=0`, a broken entry read as a miss, the tools still run on a hit, the open circuit answered from a fresh entry only and the hit telling the breaker nothing, the QA's retry asking the model again, the role-to-model defaults |
 | Real LLM (`llm`) | `test_smoke.py`, `test_integration_pm.py`, `test_integration_coder.py`, `test_integration_pipeline.py`, `test_qa_agent.py`, `test_reflection.py`, `test_integration_loop.py` | A Coder task run; the PM's spec; the **Module 2 graded demo**, whose API passes the request fixture in `tests/api_fixture.py`; the live QA; the planted-bug self-reflection (AC-3.3-41); the **linked-list demo** through the whole team, whose QA tests call `insert`, `delete`, `search` and `reverse` and pass (AC-3.3-40) |
 | Request fixture | `test_api_fixture.py` | The fixture passes a correct API and fails one that answers 415 to a body that is not JSON (DEC-118) |
 | End to end (Lab 4.4) | `test_e2e.py`, `test_e2e_fixtures.py`, `e2e_fixtures.py` | The real team on the published BST, linked-list and API tasks, sent word for word; our own fixtures, not the QA's tests, check the generated code in a subprocess: the class is found by its methods, values come back sorted or in list order, searches, deletes (head, middle, tail, a missing value) and reverse; each fixture passes a correct implementation with other names and fails broken ones (DEC-273, DEC-280); `--evidence-dir` copies each run's code, fixture output, cost report and run log (DEC-281) |
+| Docker (Lab 4.4) | `test_docker_files.py` | The Dockerfile (Python 3.11 slim, pinned requirements, `ENTRYPOINT`, the drop to the `app` user), `.dockerignore` (no `.env`, cache or records) and the compose file (Chroma's health check, `service_healthy`, `env_file`, the mounted records) |
 | Safety and limits (Lab 4.4) | `test_memory_behaviour.py`, `test_tools_behaviour.py`, `test_coder_limits.py`, `test_requirements.py`, `test_docs.py` | The current input never comes back as a memory, a failed turn leaves the window as it was, exact duplicates update one memory; tools confined to the workspace, scripts run with no credentials in their environment, in their own folder, with stdin closed and their whole process group killed; the Coder stops at 10 model calls whether it answers text or calls tools forever, invalid tool arguments never run the tool, the result comes from the messages; every dependency pinned to the installed version; the evidence index and the README's paths match the repo |
 
 The mocked tests use scripted fake chat models (`tests/fakes.py`), so they
@@ -696,7 +799,12 @@ check the agents' and the graph's behavior without an API key.
 shows and how to reproduce it (DEC-199, DEC-279). For Module 3: the planted-bug
 self-reflection, the linked-list demo from pytest and from `main.py`
 (`RESULT: success`), and a run where the QA sent a task back four times
-and approved it at review 5, the last allowed.
+and approved it at review 5, the last allowed. For Module 4: a trace and its
+run log (C4.1), retries and the breaker against an unreachable provider
+(C4.2), cost reports that add up (C4.4), cache hits and expiry and the
+models per role (C4.5), the three published tasks end to end (C4.7), a
+clean `docker compose up` and the image's contents (C4.8) and an assessor
+walkthrough of this README (C4.9).
 
 ## Repository layout
 
@@ -708,13 +816,18 @@ agents/          pm_agent.py (PM node), coder_agent.py (Coder and its graph node
 tools/           file_io.py, code_executor.py, handlers.py (validation, dispatch), schemas.py,
                  agent_tools.py (LangChain adapter), mcp_server.py, mcp_client.py
 orchestration/   graph.py (team graph and run()), state.py (shared state), a2a.py (A2A messages),
-                 qa_report.py (QA issues and report), settings.py (loop settings),
-                 workspace.py (archive)
+                 qa_report.py (QA issues and report), settings.py (run settings),
+                 workspace.py (archive), node_guard.py (node failures),
+                 error_handling.py (retries, breakers), breaker_memory.py, llm_cache.py,
+                 telemetry.py, tracing.py, usage.py, pricing.py, cost_report.py, run_log.py
 tests/           pytest tests, fakes, the API request fixture (api_fixture.py)
 docs/            decisions.md, improvements.md, specs/ (one per lab), evidence/ (by
                  criterion), rates.json
 memory.py        two-tier memory
 llm_client.py    shared chat model (ChatOpenAI → OpenRouter)
+requirements.txt, constraints.txt   pinned dependencies; pytest.ini   pytest settings
+.env.example     every setting with its default (copied to .env, never committed)
+docs/cost_reports/, docs/run_logs/   each run's records (git-ignored, created by the first run)
 workspace_coder/ the Coder's working folder (git-ignored)
 workspace_qa/    the QA's tests (git-ignored)
 workspace_coder_history/  files of earlier runs (git-ignored)
@@ -932,3 +1045,72 @@ Specs: [`docs/specs/lab_3_1_mcp_server.md`](docs/specs/lab_3_1_mcp_server.md),
 **Known simplifications** (provisional, to revisit)
 - The window keeps whole ReACT passes during the loop — DEC-185 (IMP-020)
 - A failed task is not re-planned by the PM — DEC-164 (IMP-018)
+
+## Design decisions (Module 4)
+
+Specs: [`docs/specs/lab_4_1_tracing.md`](docs/specs/lab_4_1_tracing.md),
+[`lab_4_2_resilience.md`](docs/specs/lab_4_2_resilience.md),
+[`lab_4_3_cache_cost.md`](docs/specs/lab_4_3_cache_cost.md) and
+[`lab_4_4_delivery.md`](docs/specs/lab_4_4_delivery.md).
+
+**C4.1 Tracing**
+- LangSmith, one root trace per run whose id is the run id, a child span per
+  PM, Coder, Reflect and QA execution with `agent_name`, `token_count`,
+  `tool_calls` and `duration_ms` — DEC-207, DEC-208, DEC-213, DEC-217
+- A per-run JSON-lines log with the same values; telemetry never breaks a
+  run — DEC-209, DEC-210, DEC-211, DEC-218, DEC-219
+
+**C4.2 Retries**
+- At most 3 retries per model, tool or MCP call, exponential backoff with
+  jitter, at the single call, never past the run's deadline — DEC-220,
+  DEC-221, DEC-233, DEC-234, DEC-236, DEC-243, DEC-244, DEC-255
+- Failures are classified; permanent ones are not retried, unknown ones
+  are — DEC-220, DEC-227, DEC-239
+
+**C4.3 Circuit breaker and degradation**
+- One breaker per model and one for MCP, opening after 3 calls that failed
+  after their retries, half-open after `BREAKER_COOLDOWN`, each transition
+  at WARNING — DEC-222, DEC-226, DEC-229, DEC-235, DEC-241, DEC-242, DEC-254
+- While open: a fresh cached answer or a structured error, never a crash;
+  a failure stops the run, closes one task or skips Reflect — DEC-223,
+  DEC-228, DEC-231, DEC-247, DEC-253, DEC-257, DEC-261
+
+**C4.4 Tokens and cost**
+- Every LLM call recorded with prompt, cached and completion tokens and USD
+  from `docs/rates.json`, per agent and per step; a cost report per run
+  whose parts add up — DEC-212, DEC-214, DEC-215, DEC-216, DEC-230, DEC-263
+
+**C4.5 Cache and models per role**
+- An on-disk response cache with a TTL; hits counted apart from the
+  provider's KV cache — DEC-224, DEC-258, DEC-260, DEC-262, DEC-264,
+  DEC-269, DEC-271, DEC-272
+- The larger model for the PM, small ones for the Coder, its
+  self-evaluation and the QA — DEC-256, DEC-268, DEC-270
+
+**C4.6 Safety**
+- Every LLM output validated with Pydantic before acting; the PM plans
+  only code tasks: a task of only tests or packaging, a documentation or
+  review task is rejected and planned again — DEC-267, DEC-286, DEC-289
+- No secret in the image; the generated code runs as a non-root user —
+  DEC-276, DEC-282, DEC-287
+
+**C4.7 Tests**
+- Mocked unit and integration suites for each agent, memory, tools and the
+  limits; the real team on the three published tasks, checked by our own
+  fixtures — DEC-273, DEC-274, DEC-280, DEC-281, DEC-285
+- Every dependency pinned to the tested version — DEC-277, DEC-284
+
+**C4.8 Docker**
+- Python 3.11, an `ENTRYPOINT`, Chroma healthy before the agent, secrets
+  from `env_file`, the records on the host; a clean `docker compose up`
+  runs the BST task — DEC-275, DEC-282, DEC-283, DEC-287
+
+**C4.9 Documentation**
+- This README checked against the deployed system, with an assessor
+  walkthrough from a clean clone; evidence filed by criterion — DEC-278,
+  DEC-279
+
+**Known simplifications** (to revisit)
+- Cost and latency optimization is a final lab of its own — DEC-259
+- The per-agent chart in LangSmith Monitoring is in the backlog — DEC-265
+  (IMP-035)

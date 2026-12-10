@@ -130,3 +130,9 @@ clone's folder is shown as `<clone>`.
 | `c4_8/code/check_bst_search.py` | One of the Coder's check scripts. | as above |
 | `c4_8/fixture.txt` | The BST fixture of C4.7 run on that code: `FIXTURE OK`. | `python tests/e2e_fixtures.py bst workspace_coder` |
 | `c4_8/image_check.txt` | The agent runs as `uid=1000(app)` with `HOME=/home/app`; the image holds no `.env`, no cache, no run record and no key, and its environment only the Python image's variables (C4.6). | the commands in the file |
+
+## C4.9 — The README followed by an assessor
+
+| File | What it shows | Reproduce |
+|---|---|---|
+| `c4_9/walkthrough.md` | A clean clone set up, tested, run locally and in Docker by following only the README: `RESULT: success` both ways, 553 tests passed, the records where the README says; the 11 findings and how each was fixed (DEC-288, DEC-289). | the README's Setup, Tests, Running the team and Docker sections |

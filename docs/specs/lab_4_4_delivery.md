@@ -6,7 +6,8 @@
   published demo tasks (REST API, linked list, binary search tree); the
   tests deferred in CLAUDE.md "Pendientes". There is no lab handout: Module 4
   has only Lab 4.1, the rest is split into our own specs.
-- **Decisions:** DEC-273..DEC-278 (product), DEC-279..DEC-284 (technical).
+- **Decisions:** DEC-273..DEC-278 (product), DEC-279..DEC-284 (technical);
+  DEC-285..DEC-289 during the tasks.
   Revisited here: DEC-007 (memory tests), DEC-024 (superseded by DEC-284),
   DEC-036 and DEC-039 (executed code in Docker, DEC-276), DEC-254 (breaker
   file on a volume, DEC-275).
@@ -283,6 +284,34 @@ Tests in `tests/test_coder_limits.py`, with `ScriptedChatModel`.
   corrective retry returns a valid list and no packaging-only task reaches
   the state; a task with code and its `__init__.py` is accepted
 
+#### AC-4.4-29 — A documentation or review task is sent back to the PM
+
+- **Origin:** C3.1, ours (DEC-289; found by the T7 walkthrough)
+- **Verify:** unit — `tests/test_pm_agent.py::test_ac_4_4_29_documentation_task_retried`
+  [a README, a file under `docs/`, titles starting with Document, Verify and
+  Review, criteria that only check documentation],
+  `test_ac_4_4_29_code_task_with_its_dependency_list_accepted` and
+  `test_ac_4_4_29_code_task_with_a_docs_criterion_accepted`
+- **Given** a fake PM whose first task list has a task that writes
+  documentation or only verifies or reviews code
+- **When** the PM plans the tasks
+- **Then** the list is rejected with a message saying the PM plans only code
+  tasks, the corrective retry returns a valid list and no such task reaches
+  the state; a code task listing `requirements.txt`, or with one
+  documentation criterion among behavioural ones, is accepted
+
+#### AC-4.4-30 — The final report says when the run is not traced
+
+- **Origin:** C4.9, C4.1 (DEC-288; found by the T7 walkthrough)
+- **Verify:** unit — `tests/test_final_report.py::test_ac_4_4_30_report_says_tracing_off`
+  and `test_ac_4_4_30_run_files_know_tracing` [tracing false, no key,
+  tracing on]
+- **Given** a run with `LANGSMITH_TRACING` not `true` or no
+  `LANGSMITH_API_KEY`
+- **When** the final report is printed
+- **Then** it says `LangSmith: off (<reason>)` and never `trace <run_id>`; a
+  traced run still prints `LangSmith: trace <run_id>`
+
 ### Docker (DEC-275, DEC-276, DEC-282, DEC-283, DEC-287)
 
 #### AC-4.4-23 — The Dockerfile meets the rubric
@@ -474,9 +503,40 @@ Task status: todo | map | in progress | review | done
   `curl`, so its health check reads the heartbeat through bash's
   `/dev/tcp`.
 
-### T7 — README pass and assessor walkthrough · todo
+### T7 — README pass and assessor walkthrough · done
 
 - **Covers:** AC-4.4-27
+- **Map** (approved 2026-12-10):
+  - Files: `README.md` (state of Module 4, quick start, interface
+    reference, two Module 4 diagrams, layout, test table, live evidence,
+    "Design decisions (Module 4)"); `docs/evidence/c4_9/walkthrough.md`
+    (new) and its section in `docs/evidence/README.md`
+  - The walkthrough is done by an agent that knows only the README, on a
+    clean clone, local and Docker, with two real runs.
+- **Run it yourself:** the README's Setup, Tests, Running the team and
+  Docker sections on a clean clone
+- **Review notes:** both paths ended `RESULT: success` and the suite passed.
+  The walkthrough found 11 points: 8 fixed in the README, 1 needs nothing,
+  2 fixed in code in T7b.
+
+### T7b — Findings of the walkthrough in code · done
+
+- **Covers:** AC-4.4-29, AC-4.4-30
+- **Map** (approved 2026-12-10):
+  - Files: `orchestration/state.py` (`RunFiles.tracing_off`, the report's
+    LangSmith line), `orchestration/telemetry.py` (`run_files`);
+    `agents/pm_agent.py` (task prompt rule, `TaskDraft._is_code_task`,
+    `_is_documentation_file`); `tests/test_final_report.py`,
+    `tests/test_pm_agent.py`; DEC-288, DEC-289
+- **Run it yourself:** `pytest -q tests/test_pm_agent.py tests/test_final_report.py -k "4_4_29 or 4_4_30"`;
+  `python main.py "<BST requirement>"` → `LangSmith: off (...)` with
+  tracing off
+- **Review notes:** the live BST run after the change ended `success` (19
+  calls, 0.054 USD) with no documentation or review task, and its report
+  says `LangSmith: off (LANGSMITH_TRACING is not true)`. Its third task,
+  "Support direct import of the tree API", has behavioural criteria but
+  added no code (the Coder finished it without a main file): a task with
+  nothing new to write passes all three checks.
 
 ## Independent review
 

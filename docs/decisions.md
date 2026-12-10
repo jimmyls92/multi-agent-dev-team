@@ -5972,3 +5972,50 @@ A decision can mix bases; then each part states its own.
   clean start on Linux); named volumes instead of host folders (the records
   would not be visible on the host, against DEC-275).
 - Code: `docker-entrypoint.sh`, `Dockerfile`
+
+### DEC-288 The final report says when the run has no LangSmith trace
+- Date: 2026-12-10 · Area: Telemetry (Lab 4.4, T7b) · Status: accepted
+- Basis: Required (C4.9: recovery outcomes must not be misleading); refines
+  DEC-251
+- Context: the assessor walkthrough of T7 found that the final report
+  always printed `LangSmith: trace <run_id>`, also with the default
+  `LANGSMITH_TRACING=false`, when the run only logs a WARNING and no trace
+  exists. A reader would look for it in LangSmith.
+- Decision: `RunFiles` carries `tracing_off`, the reason `tracing_status`
+  gives (`LANGSMITH_TRACING is not true`, `LANGSMITH_API_KEY is not set`) or
+  None. The report prints `LangSmith: trace <run_id>` only when the run is
+  traced, else `LangSmith: off (<reason>)`.
+- Why: the same function decides the start-up WARNING and the report, so
+  they cannot disagree.
+- Alternatives: only a README note (the output would still be wrong).
+- Code: `orchestration/state.py` (`RunFiles`, `final_report`),
+  `orchestration/telemetry.py` (`run_files`)
+
+### DEC-289 The PM plans only code tasks: documentation and review tasks are rejected
+- Date: 2026-12-10 · Area: PM Agent (Lab 4.4, T7b) · Status: accepted
+- Basis: Preferred (the user's decision; C3.1: the QA tests each task's
+  behaviour); refines DEC-267 and DEC-286
+- Context: in the T7 walkthrough the PM planned tasks such as "Document
+  usage and duplicate behavior in the module docstring", "Verify
+  deterministic duplicate insertion semantics in code paths" and "Add a
+  library usage example". They pass DEC-286 because they list a `.py` file,
+  but add no behaviour: the QA spends reviews on work with nothing new to
+  test.
+- Decision: the task prompt says to plan only code tasks, never
+  documentation (docstrings, comments, README, `.md`/`.rst`/`.txt` files,
+  usage examples, type hints) or tasks that only verify, review or audit
+  earlier code, with titles that start with a verb that builds behaviour.
+  `TaskDraft` rejects a task when (1) a file is documentation (`.md`,
+  `.rst`, `.txt` or under `docs/`; `requirements*.txt` and
+  `constraints*.txt` are dependency lists, still allowed), (2) its title
+  starts with document, describe, explain, comment, annotate, verify,
+  review, audit, check, test or polish, or (3) every acceptance criterion
+  is about documentation. The corrective retry gets the reason (DEC-091).
+- Why: deterministic and free, with a clear reason for the retry; the
+  prompt prevents most cases and the validation stops what slips through.
+- Alternatives: an LLM judge per task (more precise, an extra paid and
+  non-deterministic call per run); only the prompt (no guarantee).
+- Trade-off: a heuristic. A code task titled with a listed verb ("Check
+  input ...") is rejected once and retitled by the retry.
+- Code: `agents/pm_agent.py` (`TASKS_SYSTEM_PROMPT`, `TaskDraft._is_code_task`,
+  `_is_documentation_file`)
