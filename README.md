@@ -615,7 +615,9 @@ log says so (DEC-171).
    interface, not its bodies; the draft is validated with a per-task
    Pydantic schema (DEC-148, DEC-157, DEC-158). Every test must assert
    (`assert` or `pytest.raises`) and use the task's code, itself or
-   through a preamble helper (DEC-205), and a draft may have at most as
+   through a preamble helper (DEC-205). The preamble holds only imports,
+   helpers and constants that name none of the task's code, so importing
+   the test file runs none of it (DEC-152, DEC-292), and a draft may have at most as
    many tests as fit in the sandbox's 30 s cap, 10 with the defaults
    (DEC-206). Each rejection is logged at WARNING as `QA draft rejected:
    task=<id> reason=<too_many_tests|no_assert|no_task_code> ...`, so its

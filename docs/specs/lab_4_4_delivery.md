@@ -7,7 +7,7 @@
   tests deferred in CLAUDE.md "Pendientes". There is no lab handout: Module 4
   has only Lab 4.1, the rest is split into our own specs.
 - **Decisions:** DEC-273..DEC-278 (product), DEC-279..DEC-284 (technical);
-  DEC-285..DEC-291 during the tasks.
+  DEC-285..DEC-292 during the tasks.
   Revisited here: DEC-007 (memory tests), DEC-024 (superseded by DEC-284),
   DEC-036 and DEC-039 (executed code in Docker, DEC-276), DEC-254 (breaker
   file on a volume, DEC-275).
@@ -313,6 +313,19 @@ Tests in `tests/test_coder_limits.py`, with `ScriptedChatModel`.
 - **Then** it makes one corrective call whose message says the task is
   documentation, and keeps the corrected list
 
+#### AC-4.4-32 — The QA's preamble may hold constants, never the task's code
+
+- **Origin:** C3.1, C5.2, ours (DEC-292; found by the R1 live API run)
+- **Verify:** unit — `tests/test_qa_agent.py::test_ac_4_4_32_preamble_constants_accepted`
+  [a path from `os`, a dict, an annotated list] and
+  `test_ac_4_4_32_preamble_running_code_rejected` [an instance of the task's
+  class, annotated or inside another call, a bare call, a `print`, a loop]
+- **Given** a fake QA draft whose preamble adds a statement
+- **When** the QA writes the tests
+- **Then** an assignment whose value names nothing from the task's modules
+  is accepted on the first call; any other statement is rejected with a
+  message that says to create it inside each test or a helper function
+
 #### AC-4.4-30 — The final report says when the run is not traced
 
 - **Origin:** C4.9, C4.1 (DEC-288; found by the T7 walkthrough)
@@ -579,6 +592,29 @@ Task status: todo | map | in progress | review | done
   - API with the narrow check: `success`, 32 calls, 0.082 USD, every task
     approved at review 1, no documentation file; the PM made one
     corrective call. `FIXTURE OK` in process and against the real server.
+
+### R2 — QA preamble constants and final evidence · done
+
+- **Covers:** AC-4.4-32; AC-4.4-19, AC-4.4-25, AC-4.4-27 run again on the
+  final code
+- **Map** (approved 2026-12-10):
+  - Files: `agents/qa_agent.py` (`TESTS_SYSTEM_PROMPT`, the preamble check
+    of `PytestDraft._check`, `_is_constant`); `tests/test_qa_agent.py`;
+    `README.md`; DEC-292
+  - Then the BST E2E and a clean `docker compose up` with LangSmith on, so
+    the C4.1, C4.7 and C4.8 evidence comes from the final code.
+- **Run it yourself:** `pytest -q tests/test_qa_agent.py -k 4_4_32`
+- **Review notes:**
+  - BST E2E on the final code: `success`, 20 calls, 0.051 USD, three tasks
+    each approved at review 1, `FIXTURE OK`.
+  - Clean clone with the R2 changes, `docker compose build --no-cache` and
+    `up` with `LANGSMITH_TRACING=true`: Chroma `Healthy` before the agent
+    starts, `success` (14 calls, 0.037 USD), the agent as `uid=1000(app)`,
+    no secret in the image or the logs, `FIXTURE OK`.
+  - The run's trace read back from LangSmith: one root whose id is the
+    `run_id`, spans for PM, Coder and QA with the four fields, tokens equal
+    to the cost report's. It went to the `default` project because the
+    local `.env` has no `LANGSMITH_PROJECT` (`.env.example` sets it).
 
 ## Independent review
 

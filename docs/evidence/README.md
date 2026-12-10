@@ -50,7 +50,8 @@ DEC-201) and `c4_5/ac_3_3_41_mini.log` (the same test with the small model).
 
 | File | What it shows | Reproduce |
 |---|---|---|
-| `c4_1/trace_a79022a5-5f98-4ef4-b1c2-93c8741c5b85.json` | The LangSmith trace of a BST run exported: one root, a child span per PM, Coder, Reflect and QA execution with `agent_name`, `token_count`, `tool_calls` and `duration_ms`. | A run with `LANGSMITH_TRACING=true` |
+| `c4_1/trace_a79022a5-5f98-4ef4-b1c2-93c8741c5b85.json` | The Lab 4.1 LangSmith trace of a BST run exported, with the PM on `gpt-5.4`: one root, a child span per PM, Coder, Reflect and QA execution with `agent_name`, `token_count`, `tool_calls` and `duration_ms`. | A run with `LANGSMITH_TRACING=true` |
+| `c4_1/trace_8e64dffb-d536-43a5-80e2-b19a4ad04b71.json` | The trace of the final code's clean `docker compose up` (C4.8), read back from LangSmith: 119 runs, one root whose id is the `run_id`, spans for `pm`, `coder` (its run and its self-evaluation) and `qa`, each with `agent_name`, `token_count`, `tool_calls` and `duration_ms`; their tokens add up to the cost report's 38 370. The `.env` used had no `LANGSMITH_PROJECT`, so it is in the `default` project. | The C4.8 run with `LANGSMITH_TRACING=true` in `.env` |
 | `c4_1/lab_4_1_trace_findings.md` | What the trace shows, span by span. | — |
 
 ## C4.2 — Retries with exponential backoff and jitter
@@ -93,10 +94,9 @@ QA's tests, check the files the Coder wrote (DEC-273, DEC-280).
 
 | File | What it shows | Reproduce |
 |---|---|---|
-| `c4_7/bst/code/binary_search_tree.py` | The BST the team wrote: `insert`, `search`, `in_order_traversal`. | `pytest --run-llm tests/test_e2e.py -k bst --evidence-dir docs/evidence/c4_7` |
-| `c4_7/bst/code/verify_bst.py` | The Coder's own check script, run with `exec_python`. | `pytest --run-llm tests/test_e2e.py -k bst --evidence-dir docs/evidence/c4_7` |
+| `c4_7/bst/code/bst.py` | The BST the team wrote: `insert`, `search`, `in_order_traversal`. | `pytest --run-llm tests/test_e2e.py -k bst --evidence-dir docs/evidence/c4_7` |
 | `c4_7/bst/fixture.txt` | The BST fixture: the class found by its methods, an empty tree, the sorted in-order values (duplicates kept) and searches for present and missing values. `FIXTURE OK`. | as above |
-| `c4_7/bst/cost_report.json` | The BST run's cost report: `success`, 28 LLM calls, 0.067 USD; task_1 approved at review 1, task_2 at review 2. | as above |
+| `c4_7/bst/cost_report.json` | The BST run's cost report: `success`, 20 LLM calls, 0.051 USD; three tasks, each approved at review 1. | as above |
 | `c4_7/bst/run_log.jsonl` | The run log: one line per agent step and per closed task, then `run_finished`. | as above |
 | `c4_7/linked_list/code/linked_list.py` | The linked list the team wrote: `insert`, `delete`, `search`, `reverse`. | `pytest --run-llm tests/test_e2e.py -k linked_list --evidence-dir docs/evidence/c4_7` |
 | `c4_7/linked_list/code/check_linked_list.py` | One of the Coder's check scripts. | `pytest --run-llm tests/test_e2e.py -k linked_list --evidence-dir docs/evidence/c4_7` |
@@ -113,20 +113,20 @@ QA's tests, check the files the Coder wrote (DEC-273, DEC-280).
 
 ## C4.8 — A clean `docker compose up` runs the BST task
 
-A fresh `git clone` in a folder outside the repo with only `.env` added,
+A fresh `git clone` of the final code (Lab 4.4 R2) in a folder outside the
+repo with only `.env` added, plus `LANGSMITH_TRACING=true` so the run is
+traced,
 then `docker compose build --no-cache` and `docker compose up
 --abort-on-container-exit --exit-code-from agent` (DEC-275, DEC-287). The
 clone's folder is shown as `<clone>`.
 
 | File | What it shows | Reproduce |
 |---|---|---|
-| `c4_8/build.log` | The image built from nothing: `python:3.11-slim`, the pinned requirements, the embedding model downloaded as `app`, `Image t6_clean-agent Built`. | `docker compose build --no-cache --progress=plain` |
-| `c4_8/compose_up.log` | `chroma` started, waited for and `Healthy` (lines 11–42) before `agent` started (line 44); the run ends `RESULT: success` and the agent exits 0. | `docker compose up --abort-on-container-exit --exit-code-from agent` |
-| `c4_8/cost_report.json` | The cost report the container wrote to the host's `docs/cost_reports/`: `success`, 23 LLM calls, 0.064 USD; both tasks approved at review 1. | as above |
+| `c4_8/build.log` | The image built from nothing: `python:3.11-slim`, the pinned requirements, the embedding model downloaded as `app`, `Image r2_clean-agent Built`. | `docker compose build --no-cache --progress=plain` |
+| `c4_8/compose_up.log` | `chroma` started, waited for and `Healthy` (lines 154–184) before `agent` started (line 185); the report prints `LangSmith: trace <run_id>` (see C4.1) and the run ends `RESULT: success` and the agent exits 0. | `docker compose up --abort-on-container-exit --exit-code-from agent` |
+| `c4_8/cost_report.json` | The cost report the container wrote to the host's `docs/cost_reports/`: `success`, 14 LLM calls, 0.037 USD; both tasks approved at review 1. | as above |
 | `c4_8/run_log.jsonl` | The run log the container wrote to the host's `docs/run_logs/`. | as above |
-| `c4_8/code/binary_search_tree.py` | The BST the container wrote to the host's `workspace_coder/`. | as above |
-| `c4_8/code/check_bst.py` | One of the Coder's check scripts. | as above |
-| `c4_8/code/check_bst_search.py` | One of the Coder's check scripts. | as above |
+| `c4_8/code/bst.py` | The BST the container wrote to the host's `workspace_coder/`. | as above |
 | `c4_8/fixture.txt` | The BST fixture of C4.7 run on that code: `FIXTURE OK`. | `python tests/e2e_fixtures.py bst workspace_coder` |
 | `c4_8/image_check.txt` | The agent runs as `uid=1000(app)` with `HOME=/home/app`; the image holds no `.env`, no cache, no run record and no key, and its environment only the Python image's variables (C4.6). | the commands in the file |
 

@@ -6072,3 +6072,24 @@ A decision can mix bases; then each part states its own.
 - Alternatives: only the README note (the entrypoint would still change
   existing folders' owner).
 - Code: `docker-entrypoint.sh`
+
+### DEC-292 The QA's preamble may hold constants that name none of the task's code
+- Date: 2026-12-10 · Area: QA Agent (Lab 4.4, R2) · Status: accepted
+- Basis: Preferred; refines DEC-152
+- Context: DEC-152 lets the preamble of a test draft hold only imports,
+  functions and classes, so importing the test file runs no code of the
+  task. In the R1 live API run the QA put an assignment that starts from
+  `os` in the preamble twice; both drafts were rejected and the task ended
+  unverified although its code was fine.
+- Decision: the preamble may also hold an assignment, with or without a
+  type, whose value names nothing imported from the task's modules. Any
+  other statement is rejected with a message that says to create it inside
+  each test or a helper function. The test prompt says the same.
+- Why: constants run none of the task's code, which is what DEC-152
+  protects; rejecting them cost a whole task for a matter of style.
+- Alternatives: a third draft attempt (`QA_MAX_ATTEMPTS=3`: more calls, the
+  same mistake may repeat).
+- Trade-off: a constant built with the standard library runs when the file
+  is imported; that is the QA's own code, never the task's.
+- Code: `agents/qa_agent.py` (`TESTS_SYSTEM_PROMPT`, `PytestDraft._check`,
+  `_is_constant`)

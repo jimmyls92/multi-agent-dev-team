@@ -1,4 +1,4 @@
-found BinarySearchTree in binary_search_tree.py
+found BinarySearchTree in bst.py
 ok: empty tree
 ok: in_order_traversal() gives [20, 30, 30, 40, 50, 60, 70, 80]
 ok: search finds the inserted values and nothing else
