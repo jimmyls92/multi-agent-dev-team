@@ -171,8 +171,9 @@ Rules:
   number of the criterion it checks.
 - Each test's code is exactly one function named like the test, starting with
   test_. It is a plain synchronous function: no async, no fixtures from plugins.
-- The preamble holds only imports and helper functions or classes; nothing
-  else may run when the file is imported.
+- The preamble holds only imports, helper functions or classes, and constants
+  that use none of the task's code. Objects of the task's code are created
+  inside each test or a helper function, never in the preamble.
 - Import the task's code by module name: a file linked_list.py is imported as
   `from linked_list import ...`. The tests run with the task's folder as the
   working directory and on the import path.
@@ -225,7 +226,7 @@ class PytestDraftBase(BaseModel):
 
 
 # DEC-152: the preamble may only define things, so importing the test file
-# runs no code of the task.
+# runs no code of the task; DEC-292 adds constants that name none of it.
 _PREAMBLE_NODES = (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.ClassDef)
 
 
@@ -568,6 +569,26 @@ def _reject(task_id: str, reason: str, message: str, **fields: int) -> ValueErro
     return ValueError(message)
 
 
+def _is_constant(node: ast.stmt, task_names: set[str]) -> bool:
+    """Returns whether a preamble statement is a constant that runs none of the task's code (DEC-292).
+
+    Args:
+        node: A statement of the preamble.
+        task_names: Names the test file binds to the task's modules.
+
+    Returns:
+        True for an assignment, with or without a type, whose value names
+        nothing imported from the task's modules.
+    """
+    if isinstance(node, ast.Assign):
+        value = node.value
+    elif isinstance(node, ast.AnnAssign) and node.value is not None:
+        value = node.value
+    else:
+        return False
+    return not _names_used(value) & task_names
+
+
 def _task_names(tree: ast.Module, imports: _ImportContext) -> set[str]:
     """Returns the names a test file binds to the task's modules or what they define.
 
@@ -686,12 +707,17 @@ def _pytest_draft_schema(
                     f"in the run's time: merge checks of the same criterion into one test",
                     tests=len(self.tests), max_tests=test_limit,
                 )
-            for node in _parse(self.preamble, "the preamble").body:
-                if not isinstance(node, _PREAMBLE_NODES):
-                    raise ValueError(
-                        f"the preamble may hold only imports, functions and classes; "
-                        f"line {node.lineno} is a {type(node).__name__}"
-                    )
+            preamble = _parse(self.preamble, "the preamble")
+            task_names = _task_names(preamble, imports)
+            for node in preamble.body:
+                if isinstance(node, _PREAMBLE_NODES) or _is_constant(node, task_names):
+                    continue
+                raise ValueError(
+                    f"the preamble may hold only imports, functions, classes and constants "
+                    f"that use none of the task's code; line {node.lineno} is a "
+                    f"{type(node).__name__} that runs code on import: create it inside "
+                    f"each test or a helper function"
+                )
             names: set[str] = set()
             for test in self.tests:
                 if not test.name.startswith("test_"):

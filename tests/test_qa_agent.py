@@ -236,6 +236,41 @@ def test_ac_3_2_12_writes_test_file(task, settings):
     assert written.criteria == {"test_insert_search": 0, "test_insert_order": 1}
 
 
+@pytest.mark.parametrize("constants", [
+    "import os\nROOT = os.path.dirname(os.path.abspath(__file__))\n",
+    "DATA = {'a': 1, 'b': [1, 2]}\n",
+    "EXPECTED: list[int] = [3, 2, 1]\n",
+])
+def test_ac_4_4_32_preamble_constants_accepted(task, settings, constants):
+    draft = copy.deepcopy(VALID_DRAFT)
+    draft["preamble"] += constants
+    model = ScriptedChatModel([_draft_reply(draft)])
+
+    written = write_tests(task, {"linked_list.py": LINKED_LIST}, model, settings)
+
+    assert len(model.calls) == 1
+    assert constants.strip() in written.path.read_text()
+
+
+@pytest.mark.parametrize("statement", [
+    "ll = LinkedList()\n",
+    "EMPTY: LinkedList = LinkedList()\n",
+    "SIZE = len(LinkedList().to_list())\n",
+    "LinkedList().insert(1)\n",
+    "print('loaded')\n",
+    "for k in range(3):\n    pass\n",
+])
+def test_ac_4_4_32_preamble_running_code_rejected(task, settings, statement):
+    draft = copy.deepcopy(VALID_DRAFT)
+    draft["preamble"] += statement
+    model = ScriptedChatModel([_draft_reply(draft), _draft_reply(VALID_DRAFT, "d2")])
+
+    with pytest.raises(StructuredOutputError, match="inside each test or a helper function"):
+        write_tests(task, {"linked_list.py": LINKED_LIST}, model, settings)
+
+    assert len(model.calls) == 1
+
+
 def test_write_tests_makes_one_call_per_draft(task, settings):
     model = ScriptedChatModel([_draft_reply(_invalid("syntax")), _draft_reply(VALID_DRAFT, "d2")])
 
